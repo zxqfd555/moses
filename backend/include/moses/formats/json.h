@@ -94,7 +94,7 @@ namespace NMoses {
         req.MinLengthMeters = j.value("minLengthMeters", DEFAULT_MIN_LENGTH_M);
         req.MaxLengthMeters = j.value("maxLengthMeters", DEFAULT_MAX_LENGTH_M);
         req.MaxRoutes = j.value("maxRoutes", DEFAULT_MAX_ROUTES);
-        req.Solver = j.value("solver", std::string("branch_and_bound"));
+        req.Solver = j.value("solver", std::string("poi_combination"));
         req.MaxSolveSeconds = j.value("maxSolveSeconds", DEFAULT_MAX_SOLVE_SECONDS);
     }
 } // namespace NMoses

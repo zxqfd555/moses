@@ -141,6 +141,30 @@ namespace {
         EXPECT_DOUBLE_EQ(scoreChurch(true), 900.0) << "church on Wikipedia is a flat 900";
     }
 
+    TEST(Scorer, WikipediaBonusOnlyForEligibleKinds) {
+        // A fountain tagged on Wikipedia is still just a fountain: no Wikipedia
+        // bonus, because DrinkingWater is not in WikipediaEligibleKinds.
+        TGraphBuilder builder;
+        const uint32_t na = builder.AddNode({48.700, 2.100});
+        const uint32_t nb = builder.AddNode({48.700, 2.101});
+        builder.AddEdge(na, nb, EWayKind::Path, {});
+        builder.AddPoi(TPoi{.Location = {48.700, 2.1005},
+                            .Kind = EPoiKind::DrinkingWater,
+                            .Name = "Wiki Fountain",
+                            .OnWikipedia = true});
+        TGraph graph = builder.Build();
+
+        TScoringConfig cfg;
+        TRouteScorer scorer(graph, cfg);
+        // Drinking water (150) with NO Wikipedia bonus added.
+        EXPECT_DOUBLE_EQ(scorer.Score({na, nb}).PoiScore, 150.0);
+
+        // If we make it eligible, the Wikipedia bonus applies again.
+        cfg.WikipediaEligibleKinds.insert(EPoiKind::DrinkingWater);
+        TRouteScorer eligibleScorer(graph, cfg);
+        EXPECT_DOUBLE_EQ(eligibleScorer.Score({na, nb}).PoiScore, 850.0);
+    }
+
     TEST(Scorer, DrinkingWaterSpacingCap) {
         // Two fountains ~150 m apart on a path: spacing cap (3 km) counts only one.
         TGraphBuilder builder;

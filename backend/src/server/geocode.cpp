@@ -1,8 +1,10 @@
 #include "moses/server/geocode.h"
 
+#include <algorithm>
 #include <cctype>
 #include <iomanip>
 #include <sstream>
+#include <unordered_map>
 #include <vector>
 
 #include <spdlog/spdlog.h>
@@ -23,35 +25,96 @@ namespace NMoses {
     }
 
     namespace {
-        // Build a human-readable label from a Photon feature's properties.
-        std::string BuildLabel(const nlohmann::json& props) {
-            // Prefer the feature name, then add the most useful context available.
-            std::string label = props.value("name", "");
-            std::vector<std::string> context;
-            for (const char* key : {"city", "state", "country"}) {
-                const std::string v = props.value(key, "");
-                if (!v.empty() && v != label) {
-                    context.push_back(v);
-                }
+        // "drinking_water" -> "Drinking water"; "" -> "".
+        std::string Prettify(std::string s) {
+            std::replace(s.begin(), s.end(), '_', ' ');
+            if (!s.empty()) {
+                s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
             }
-            for (const std::string& c : context) {
-                if (label.empty()) {
-                    label = c;
-                } else {
-                    label += ", " + c;
-                }
-            }
-            return label;
+            return s;
         }
 
-        // A short type tag like "railway: station" or "tourism: museum".
-        std::string BuildType(const nlohmann::json& props) {
+        // The primary line: the feature's own name, or a street address when it has
+        // no name (Photon leaves `name` empty for plain addresses).
+        std::string BuildName(const nlohmann::json& props) {
+            const std::string name = props.value("name", "");
+            if (!name.empty()) {
+                return name;
+            }
+            const std::string street = props.value("street", "");
+            if (!street.empty()) {
+                const std::string house = props.value("housenumber", "");
+                return house.empty() ? street : street + " " + house;
+            }
+            // Last resort: the broadest place name we have.
+            for (const char* key : {"city", "county", "state", "country"}) {
+                const std::string v = props.value(key, "");
+                if (!v.empty()) {
+                    return v;
+                }
+            }
+            return "Unknown place";
+        }
+
+        // The secondary line: increasingly broad context (city, region, country),
+        // skipping anything already shown as the primary name.
+        std::string BuildContext(const nlohmann::json& props, const std::string& name) {
+            std::vector<std::string> parts;
+            auto add = [&](const std::string& v) {
+                if (v.empty() || v == name) {
+                    return;
+                }
+                // Avoid immediate duplicates (e.g. city == county).
+                if (!parts.empty() && parts.back() == v) {
+                    return;
+                }
+                parts.push_back(v);
+            };
+            add(props.value("city", ""));  // empty for a town/city itself
+            add(props.value("state", ""));
+            add(props.value("country", ""));
+
+            std::string out;
+            for (const std::string& p : parts) {
+                out += out.empty() ? p : ", " + p;
+            }
+            return out;
+        }
+
+        // A friendly category like "Town", "Train station", "Museum" derived from
+        // the OSM key/value, for a small tag next to each suggestion.
+        std::string BuildCategory(const nlohmann::json& props) {
             const std::string key = props.value("osm_key", "");
             const std::string value = props.value("osm_value", "");
-            if (key.empty()) {
-                return props.value("type", "place");
+
+            // Most-specific value first.
+            static const std::unordered_map<std::string, std::string> byValue = {
+                {"city", "City"},           {"town", "Town"},
+                {"village", "Village"},     {"hamlet", "Hamlet"},
+                {"suburb", "Suburb"},       {"neighbourhood", "Neighbourhood"},
+                {"locality", "Locality"},   {"isolated_dwelling", "Locality"},
+                {"station", "Train station"}, {"halt", "Train stop"},
+                {"bus_stop", "Bus stop"},   {"aerodrome", "Airport"},
+                {"museum", "Museum"},       {"attraction", "Attraction"},
+                {"viewpoint", "Viewpoint"}, {"gallery", "Gallery"},
+                {"castle", "Castle"},       {"monument", "Monument"},
+                {"ruins", "Ruins"},         {"peak", "Peak"},
+                {"water", "Water"},         {"river", "River"},
+                {"park", "Park"},           {"garden", "Garden"},
+                {"hotel", "Hotel"},         {"restaurant", "Restaurant"},
+                {"cafe", "Cafe"},           {"hospital", "Hospital"},
+                {"university", "University"},{"school", "School"},
+            };
+            if (auto it = byValue.find(value); it != byValue.end()) {
+                return it->second;
             }
-            return value.empty() ? key : key + ": " + value;
+            // Otherwise infer from the key.
+            if (key == "highway") return "Street";
+            if (key == "building" || props.value("type", "") == "house") return "Address";
+            if (key == "place") return value.empty() ? "Place" : Prettify(value);
+            if (!value.empty()) return Prettify(value);
+            if (!key.empty()) return Prettify(key);
+            return "Place";
         }
     } // namespace
 
@@ -73,9 +136,15 @@ namespace NMoses {
             const auto& geom = feature.at("geometry");
             const auto& coords = geom.at("coordinates");  // [lon, lat]
             const auto& props = feature.value("properties", nlohmann::json::object());
+            const std::string name = BuildName(props);
+            const std::string context = BuildContext(props, name);
+            // Full one-line label for the text box once a suggestion is picked.
+            const std::string label = context.empty() ? name : name + ", " + context;
             out.push_back({
-                {"label", BuildLabel(props)},
-                {"type", BuildType(props)},
+                {"label", label},
+                {"name", name},        // primary line
+                {"context", context},  // secondary line (region/country)
+                {"category", BuildCategory(props)},
                 {"lat", coords.at(1).get<double>()},
                 {"lon", coords.at(0).get<double>()},
             });

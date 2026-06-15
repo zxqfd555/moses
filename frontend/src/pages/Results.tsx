@@ -45,14 +45,19 @@ export default function Results() {
         ))}
       </div>
 
-      {/* Debug footer: how many candidate walks the solver explored, and how long
-          it took (so you can tell if it finished before the time limit). */}
-      {DEBUG && status.nodesExplored !== undefined && (
-        <footer className="debug-footer">
-          explored {status.nodesExplored.toLocaleString()} candidate routes
-          {status.solveMs !== undefined && ` in ${(status.solveMs / 1000).toFixed(1)}s`}
-        </footer>
-      )}
+      {/* Footer: the request ID (so it can be reported for diagnosis) and, in
+          debug mode, how many candidate walks the solver explored and how long. */}
+      <footer className="debug-footer">
+        {DEBUG && status.nodesExplored !== undefined && (
+          <div>
+            explored {status.nodesExplored.toLocaleString()} candidate routes
+            {status.solveMs !== undefined && ` in ${(status.solveMs / 1000).toFixed(1)}s`}
+          </div>
+        )}
+        <div className="request-id">
+          Request ID: <code>{token}</code>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -20,12 +22,20 @@ namespace NMoses {
         // Progress callback: (preparedCount, totalCount).
         using TProgress = std::function<void(size_t, size_t)>;
 
+        // Byte-level progress for a big one-time region download:
+        // (regionName, bytesSoFar, totalBytes). totalBytes is 0 until known.
+        using TExtractProgress = std::function<void(const std::string&, int64_t, int64_t)>;
+
         // Ensure all the given tiles are available in the cache, downloading /
         // extracting whatever is missing. Reports progress as it goes.
         virtual void PrepareTiles(const std::vector<TTile>& tiles, const TProgress& progress) = 0;
 
         // Read a prepared tile's elements. Returns an empty element set if missing.
         virtual nlohmann::json FetchTile(const TTile& tile) = 0;
+
+        // Optionally receive byte-level progress while a region extract downloads.
+        // Sources that don't download large extracts (e.g. Overpass) ignore it.
+        virtual void SetDownloadProgress(const TExtractProgress&) {}
 
         virtual ~ITileSource() = default;
     };

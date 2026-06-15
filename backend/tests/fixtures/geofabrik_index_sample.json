@@ -1,0 +1,31 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "ile-de-france",
+        "parent": "france",
+        "name": "Ile-de-France",
+        "urls": { "pbf": "https://download.geofabrik.de/europe/france/ile-de-france-latest.osm.pbf" }
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[ [1.40, 48.10], [3.60, 48.10], [3.60, 49.25], [1.40, 49.25], [1.40, 48.10] ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "france",
+        "parent": "europe",
+        "name": "France",
+        "urls": { "pbf": "https://download.geofabrik.de/europe/france-latest.osm.pbf" }
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[ [-5.0, 42.0], [8.5, 42.0], [8.5, 51.5], [-5.0, 51.5], [-5.0, 42.0] ]]
+      }
+    }
+  ]
+}

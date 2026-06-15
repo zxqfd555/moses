@@ -67,6 +67,28 @@ namespace NMoses {
             SendJson(res, Geocoder.Search(q, lang));
         });
 
+        // --- Check whether a search would need a (big, one-time) map download ---
+        server.Post("/api/search/check", [this](const httplib::Request& req,
+                                                httplib::Response& res) {
+            TRouteRequest request;
+            try {
+                request = nlohmann::json::parse(req.body).get<TRouteRequest>();
+            } catch (const std::exception& e) {
+                SendJson(res, {{"error", std::string("invalid request: ") + e.what()}}, 400);
+                return;
+            }
+            const auto plan = Worker.PlanDownload(request);
+            nlohmann::json regions = nlohmann::json::array();
+            int totalMb = 0;
+            for (const auto& r : plan) {
+                regions.push_back({{"name", r.Name}, {"approxSizeMb", r.ApproxSizeMb}});
+                totalMb += r.ApproxSizeMb;
+            }
+            SendJson(res, {{"needsDownload", !plan.empty()},
+                           {"regions", regions},
+                           {"approxSizeMb", totalMb}});
+        });
+
         // --- Start a search ---
         server.Post("/api/search", [this](const httplib::Request& req, httplib::Response& res) {
             nlohmann::json body;

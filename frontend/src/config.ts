@@ -12,15 +12,8 @@ export const DEFAULT_MAX_KM = 21;
 export const DEFAULT_MAX_ROUTES = 5;
 
 // Debug mode. This starter build keeps it on so you can see route scores, how
-// many routes were explored, and choose the solver + its time limit. Flip to
+// many candidate routes were explored, and bound the solver's run time. Flip to
 // false (or gate on a URL flag) once you are happy with the results.
 export const DEBUG = true;
 
-// Solvers exposed in the debug panel. Keep in sync with the backend factory.
-export const SOLVERS = [
-  { id: "branch_and_bound", label: "Branch & bound (walk search)" },
-  { id: "poi_combination", label: "POI combination" },
-];
-
-export const DEFAULT_SOLVER = "branch_and_bound";
 export const DEFAULT_MAX_SOLVE_SECONDS = 30;

@@ -48,7 +48,10 @@ namespace {
         ASSERT_TRUE(out.is_array());
         ASSERT_EQ(out.size(), 1u);
         EXPECT_NE(out[0].at("label").get<std::string>().find("Saint-Remy"), std::string::npos);
-        EXPECT_EQ(out[0].at("type"), "railway: station");
+        EXPECT_EQ(out[0].at("name"), "Saint-Remy-les-Chevreuse");
+        // railway/station maps to a friendly category; context carries the region.
+        EXPECT_EQ(out[0].at("category"), "Train station");
+        EXPECT_NE(out[0].at("context").get<std::string>().find("Ile-de-France"), std::string::npos);
         EXPECT_DOUBLE_EQ(out[0].at("lat").get<double>(), 48.7065);
         EXPECT_DOUBLE_EQ(out[0].at("lon").get<double>(), 2.0701);
         EXPECT_EQ(http.GetCalls, 1);

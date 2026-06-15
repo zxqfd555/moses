@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <limits>
+#include <numeric>
 
 namespace NMoses {
     // --- TGraph ----------------------------------------------------------------
@@ -70,6 +73,93 @@ namespace NMoses {
         return best;
     }
 
+    std::unordered_map<uint32_t, TGraph::TCompNearest> TGraph::NearestNodePerComponent(
+        const TGeoPoint& p, double maxMeters) const {
+        std::unordered_map<uint32_t, TCompNearest> best;
+        if (Locations.empty() || GridCellDeg <= 0.0) {
+            return best;
+        }
+        const int32_t cx = static_cast<int32_t>(std::floor(p.Lon / GridCellDeg));
+        const int32_t cy = static_cast<int32_t>(std::floor(p.Lat / GridCellDeg));
+        const double metersPerRing = GridCellDeg * (M_PI / 180.0) * 6371000.0;
+
+        // Scan every cell whose nearest edge is within maxMeters of the query.
+        int32_t maxRing = static_cast<int32_t>(maxMeters / metersPerRing + 2.0);
+        const int32_t extent = std::max(std::max(std::abs(cx - GridMinX), std::abs(cx - GridMaxX)),
+                                        std::max(std::abs(cy - GridMinY), std::abs(cy - GridMaxY))) + 1;
+        maxRing = std::min(maxRing, extent);
+
+        for (int32_t dy = -maxRing; dy <= maxRing; ++dy) {
+            for (int32_t dx = -maxRing; dx <= maxRing; ++dx) {
+                auto it = Grid.find(CellKey(cx + dx, cy + dy));
+                if (it == Grid.end()) {
+                    continue;
+                }
+                for (uint32_t node : it->second) {
+                    const double d = HaversineMeters(p, Locations[node]);
+                    if (d > maxMeters) {
+                        continue;
+                    }
+                    const uint32_t comp = NodeComponent[node];
+                    auto found = best.find(comp);
+                    if (found == best.end() || d < found->second.Dist) {
+                        best[comp] = TCompNearest{node, d};
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    TGraph::TEndpointSnap TGraph::SnapEndpoints(const TGeoPoint& start,
+                                                const std::optional<TGeoPoint>& end,
+                                                double maxMeters) const {
+        TEndpointSnap out;
+        const auto startByComp = NearestNodePerComponent(start, maxMeters);
+        out.StartFound = !startByComp.empty();
+
+        if (!end.has_value()) {
+            // Loop: anchor on the largest component near the start (skip fragments).
+            const TCompNearest* pick = nullptr;
+            size_t pickSize = 0;
+            for (const auto& [comp, cand] : startByComp) {
+                const size_t size = ComponentSizes[comp];
+                if (!pick || size > pickSize || (size == pickSize && cand.Dist < pick->Dist)) {
+                    pick = &cand;
+                    pickSize = size;
+                }
+            }
+            if (pick) {
+                out.StartNode = pick->Node;
+                out.GoalNode = pick->Node;
+                out.EndFound = true;
+                out.Connected = true;
+            }
+            return out;
+        }
+
+        // A->B: pick the component nearest to BOTH ends (so a path exists), choosing
+        // the one that minimises the total snap displacement. This naturally skips an
+        // isolated fragment near one end, since it won't be near the other.
+        const auto endByComp = NearestNodePerComponent(*end, maxMeters);
+        out.EndFound = !endByComp.empty();
+        double bestTotal = std::numeric_limits<double>::infinity();
+        for (const auto& [comp, sCand] : startByComp) {
+            auto gIt = endByComp.find(comp);
+            if (gIt == endByComp.end()) {
+                continue;
+            }
+            const double total = sCand.Dist + gIt->second.Dist;
+            if (total < bestTotal) {
+                bestTotal = total;
+                out.StartNode = sCand.Node;
+                out.GoalNode = gIt->second.Node;
+            }
+        }
+        out.Connected = out.StartNode.has_value();
+        return out;
+    }
+
     // --- TGraphBuilder ---------------------------------------------------------
 
     int64_t TGraphBuilder::QuantiseKey(const TGeoPoint& p) {
@@ -130,6 +220,37 @@ namespace NMoses {
         std::vector<uint32_t> cursor(g.EdgeOffsets.begin(), g.EdgeOffsets.end() - 1);
         for (const auto& [from, edge] : PendingEdges) {
             g.Edges[cursor[from]++] = edge;
+        }
+
+        // Connected components via union-find over the (undirected) edges. A route
+        // between two nodes exists iff they share a component, so endpoint snapping
+        // can avoid isolated fragments.
+        std::vector<uint32_t> parent(nodeCount);
+        std::iota(parent.begin(), parent.end(), 0u);
+        std::function<uint32_t(uint32_t)> find = [&](uint32_t x) {
+            while (parent[x] != x) {
+                parent[x] = parent[parent[x]];  // path halving
+                x = parent[x];
+            }
+            return x;
+        };
+        for (const auto& [from, edge] : PendingEdges) {
+            const uint32_t a = find(from);
+            const uint32_t b = find(edge.To);
+            if (a != b) {
+                parent[a] = b;
+            }
+        }
+        g.NodeComponent.assign(nodeCount, 0);
+        std::unordered_map<uint32_t, uint32_t> rootToComp;
+        for (uint32_t node = 0; node < nodeCount; ++node) {
+            const uint32_t root = find(node);
+            auto [it, inserted] = rootToComp.try_emplace(root, static_cast<uint32_t>(g.ComponentSizes.size()));
+            if (inserted) {
+                g.ComponentSizes.push_back(0);
+            }
+            g.NodeComponent[node] = it->second;
+            ++g.ComponentSizes[it->second];
         }
 
         // Build the spatial grid and track the occupied-cell extent.

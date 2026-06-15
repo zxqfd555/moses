@@ -42,6 +42,16 @@
   "wikipediaBonus": 700,
   "churchWikipediaBonus": 900,
 
+  // The Wikipedia treatment (the bonus above AND the clickable Wikipedia link in
+  // the route card) applies ONLY to these POI kinds. A kind left out earns no
+  // Wikipedia bonus and shows no link even if it has a `wikipedia` tag — that is
+  // how drinking-water fountains stay conveniences rather than sights. Valid
+  // names: belvedere, castle, touristAttraction, drinkingWater, beach, church,
+  // other. Defaults to every kind except drinkingWater.
+  "wikipediaEligibleKinds": [
+    "belvedere", "castle", "touristAttraction", "beach", "church", "other"
+  ],
+
   // Distance a POI must be from the nearest counted POI of the same capped kind
   // before it can score again. Prevents clusters of fountains/beaches inflating
   // the score. Uncapped kinds (castle, belvedere, ...) always count.
@@ -51,6 +61,14 @@
     "churchMinSpacingMeters": 5000
   },
 
-  // How close (meters) the route polyline must pass to a POI to "visit" it.
-  "poiVisitRadiusMeters": 60
+  // How close (meters) the route polyline must pass to a POI to "visit" it (for
+  // SCORING — what earns the bonus and decides which route wins).
+  "poiVisitRadiusMeters": 60,
+
+  // How close (meters) the FINISHED route must pass a POI to show its icon on the
+  // map. Display only — doesn't affect scoring. A bit above the scoring radius so we
+  // show every point you walk past (uncapped) with a little tolerance, but nothing
+  // well off the route. (The solver only ever detours to POIs within the scoring
+  // radius, so there are no far-away spurs to explain.)
+  "routePoiAnnotationRadiusMeters": 80
 }

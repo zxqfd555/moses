@@ -42,7 +42,7 @@ namespace {
                            {{"start", {48.700, 2.100}},
                             {"minLengthMeters", 100},
                             {"maxLengthMeters", 1500},
-                            {"solver", "branch_and_bound"},
+                            {"solver", "poi_combination"},
                             {"maxSolveSeconds", 3}}}});
         worker.Enqueue(token);
 

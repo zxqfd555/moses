@@ -49,6 +49,27 @@ namespace NMoses {
         // Nearest node to a coordinate, within `maxMeters`. Empty if none.
         std::optional<uint32_t> NearestNode(const TGeoPoint& p, double maxMeters = 1e12) const;
 
+        // Connected-component id of a node, and the size of a node's component.
+        uint32_t ComponentOf(uint32_t node) const { return NodeComponent[node]; }
+        size_t ComponentSizeOf(uint32_t node) const { return ComponentSizes[NodeComponent[node]]; }
+
+        // Result of resolving a request's endpoints to routable graph nodes.
+        struct TEndpointSnap {
+            std::optional<uint32_t> StartNode;
+            std::optional<uint32_t> GoalNode;  // equals StartNode for a loop
+            bool StartFound = false;  // any node sits within radius of the start
+            bool EndFound = false;    // any node within radius of the end (true for loops)
+            bool Connected = false;   // StartNode and GoalNode exist and share a component
+        };
+
+        // Resolve start (and, for A->B, end) to nodes that are actually routable.
+        // We avoid snapping onto isolated fragments: for A->B we pick the connected
+        // component nearest to BOTH ends (so a path exists by construction); for a
+        // loop we pick the largest component near the start. `Connected` is false
+        // when no shared/usable component is reachable within `maxMeters`.
+        TEndpointSnap SnapEndpoints(const TGeoPoint& start, const std::optional<TGeoPoint>& end,
+                                    double maxMeters = 2000.0) const;
+
     private:
         friend class TGraphBuilder;
 
@@ -57,6 +78,19 @@ namespace NMoses {
         std::vector<TGraphEdge> Edges;      // size EdgeCount()
         std::vector<TPoi> PoiList;
         std::vector<TPoi> AmenityList;
+
+        // Connected components (a path exists between two nodes iff same component).
+        std::vector<uint32_t> NodeComponent;  // size NodeCount(); component id per node
+        std::vector<uint32_t> ComponentSizes;  // node count per component
+
+        // Nearest node to `p` within `maxMeters`, per connected component it belongs
+        // to: component id -> {nearest node, distance}. Used by SnapEndpoints.
+        struct TCompNearest {
+            uint32_t Node = 0;
+            double Dist = 0.0;
+        };
+        std::unordered_map<uint32_t, TCompNearest> NearestNodePerComponent(const TGeoPoint& p,
+                                                                           double maxMeters) const;
 
         // Spatial grid: cell key -> node ids in that cell. Cell size is fixed and
         // small (~200 m) so nearest-node lookups touch only a few cells.

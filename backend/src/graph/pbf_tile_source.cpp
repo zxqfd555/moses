@@ -59,6 +59,7 @@ namespace NMoses {
         : Http(http)
         , CacheDir(std::move(cacheDir))
         , TileSizeDeg(tileSizeDeg)
+        , Regions(GetRegionIndex(http, CacheDir))
     {
     }
 
@@ -75,6 +76,10 @@ namespace NMoses {
 
     bool TPbfTileSource::IsCached(const TTile& tile) const {
         return std::filesystem::exists(TileCachePath(tile));
+    }
+
+    bool TPbfTileSource::IsExtractPresent(const std::string& regionName) const {
+        return std::filesystem::exists(ExtractPath(regionName));
     }
 
     nlohmann::json TPbfTileSource::FetchTile(const TTile& tile) {
@@ -108,7 +113,14 @@ namespace NMoses {
         // Download to a temp file, then rename, so an interrupted download does not
         // leave a half-file that looks complete.
         const std::string tmp = path + ".part";
-        if (!Http.Download(url, tmp)) {
+        // Adapt our (region, now, total) progress hook to the http client's byte hook.
+        TDownloadProgress httpProgress;
+        if (DownloadProgress) {
+            httpProgress = [this, &regionName](int64_t now, int64_t total) {
+                DownloadProgress(regionName, now, total);
+            };
+        }
+        if (!Http.Download(url, tmp, httpProgress)) {
             spdlog::error("pbf: failed to download {}", url);
             std::filesystem::remove(tmp);
             return "";
@@ -252,7 +264,7 @@ namespace NMoses {
         std::unordered_map<std::string, std::string> regionUrl;
         std::vector<TTile> orphanTiles;  // no known region
         for (const TTile& tile : missing) {
-            const TRegion* region = RegionForTile(tile, TileSizeDeg);
+            const TRegion* region = Regions.RegionForTile(tile, TileSizeDeg);
             if (!region) {
                 orphanTiles.push_back(tile);
                 continue;
@@ -271,26 +283,26 @@ namespace NMoses {
         for (auto& [name, regionTiles] : byRegion) {
             const std::string pbfPath = EnsureExtract(name, regionUrl[name]);
             if (pbfPath.empty()) {
-                // Download failed: write empty tiles so the search can still finish.
-                for (const TTile& tile : regionTiles) {
-                    std::ofstream out(TileCachePath(tile));
-                    out << EmptyTile().dump();
-                    if (progress) {
-                        progress(++done, total);
-                    }
+                // Download failed. Do NOT cache empty tiles: the failure is usually
+                // transient, and a persisted empty would silently block every retry
+                // (the search just reports "no data" instead). FetchTile returns an
+                // empty tile for the missing file, so this search still finishes.
+                if (progress) {
+                    done += regionTiles.size();
+                    progress(done, total);
                 }
                 continue;
             }
             TileFromPbf(pbfPath, regionTiles, progress, done, total);
         }
 
-        // Orphan tiles get empty caches so they don't get retried every run.
-        for (const TTile& tile : orphanTiles) {
-            std::ofstream out(TileCachePath(tile));
-            out << EmptyTile().dump();
-            if (progress) {
-                progress(++done, total);
-            }
+        // Orphan tiles (outside every known region) are NOT cached. Caching them as
+        // empty would shadow the area forever — if a region covering it is added
+        // later, the stale empty tile would hide it and no download would trigger.
+        // The RegionForTile lookup is cheap, so re-checking each run costs nothing.
+        if (progress && !orphanTiles.empty()) {
+            done += orphanTiles.size();
+            progress(done, total);
         }
     }
 } // namespace NMoses

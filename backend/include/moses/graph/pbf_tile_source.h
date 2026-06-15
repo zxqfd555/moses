@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "moses/graph/regions.h"
 #include "moses/graph/tile_source.h"
 #include "moses/util/geo.h"
 #include "moses/util/http_client.h"
@@ -21,13 +22,21 @@ namespace NMoses {
 
         void PrepareTiles(const std::vector<TTile>& tiles, const TProgress& progress) override;
         nlohmann::json FetchTile(const TTile& tile) override;
+        void SetDownloadProgress(const TExtractProgress& progress) override {
+            DownloadProgress = progress;
+        }
 
         bool IsCached(const TTile& tile) const;
+
+        // True if a region's extract is already on disk (so no download is needed).
+        bool IsExtractPresent(const std::string& regionName) const;
 
     private:
         IHttpClient& Http;
         std::string CacheDir;
         double TileSizeDeg;
+        const TRegionIndex& Regions;  // planet-wide point -> extract resolver
+        TExtractProgress DownloadProgress;
 
         std::string TileCachePath(const TTile& tile) const;
         std::string ExtractPath(const std::string& regionName) const;

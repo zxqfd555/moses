@@ -2,13 +2,28 @@
 // you have one place to look when wiring things up or debugging.
 
 import { API_BASE } from "./config";
-import type { JobStatus, Route, SearchRequest, Suggestion } from "./types";
+import type { DownloadCheck, JobStatus, Route, SearchRequest, Suggestion } from "./types";
 
 // Autocomplete suggestions for a typed query.
 export async function geocode(query: string, lang = "en"): Promise<Suggestion[]> {
   const url = `${API_BASE}/api/geocode?q=${encodeURIComponent(query)}&lang=${lang}`;
   const res = await fetch(url);
   if (!res.ok) return [];
+  return res.json();
+}
+
+// Ask whether this search would trigger a one-time regional map download. Purely
+// informational (no side effects), so the UI can confirm with the user first.
+export async function checkDownload(req: SearchRequest): Promise<DownloadCheck> {
+  const res = await fetch(`${API_BASE}/api/search/check`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  });
+  if (!res.ok) {
+    // On any failure, assume nothing to download rather than blocking the search.
+    return { needsDownload: false, regions: [], approxSizeMb: 0 };
+  }
   return res.json();
 }
 

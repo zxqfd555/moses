@@ -144,7 +144,8 @@ button.primary:disabled {
 }
 .suggestions li {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   padding: 8px 10px;
   border-radius: 8px;
   cursor: pointer;
@@ -152,12 +153,39 @@ button.primary:disabled {
 .suggestions li:hover {
   background: #f0f7f1;
 }
-.suggestion-label {
+.suggestion-icon {
+  flex: 0 0 auto;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+.suggestion-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.suggestion-name {
   font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.suggestion-context {
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .suggestion-type {
-  font-size: 0.75rem;
+  flex: 0 0 auto;
+  font-size: 0.68rem;
   color: var(--muted);
+  background: #eef3ef;
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
 }
 
 .length-row {
@@ -314,6 +342,13 @@ button.primary:disabled {
   color: #2f7d3a;
   font-weight: 600;
 }
+/* Conveniences (water, toilets, picnic tables), set off from the sights above. */
+.route-amenities {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #e0e8e1;
+  color: var(--muted);
+}
 
 .route-actions {
   display: flex;
@@ -337,6 +372,16 @@ button.primary:disabled {
   text-align: center;
   font-size: 0.78rem;
   color: var(--muted);
+}
+.debug-footer > div {
+  margin-top: 4px;
+}
+.request-id code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: #eef3ef;
+  border-radius: 6px;
+  padding: 1px 6px;
+  user-select: all;
 }
 
 /* ------------------------- Map POI emoji pins ----------------------------- */
@@ -389,5 +434,89 @@ button.primary:disabled {
   text-decoration: underline;
 }
 .route-page-map {
+  flex: 1;
+}
+
+/* Secondary (outline) button, used alongside primary in dialogs. */
+button.secondary {
+  padding: 14px 18px;
+  border: 1px solid #cdddd0;
+  border-radius: 12px;
+  background: white;
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+button.secondary:hover {
+  background: #f0f7f1;
+}
+
+/* Thin progress bar (one-time map download). */
+.progress-bar {
+  width: 100%;
+  max-width: 320px;
+  height: 8px;
+  margin: 14px auto 0;
+  background: rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: var(--green-light);
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+/* Modal dialog (download confirmation). */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  padding: 16px;
+}
+.modal {
+  background: white;
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: 22px 24px;
+  max-width: 420px;
+  width: 100%;
+}
+.modal h3 {
+  margin: 0 0 10px;
+  font-size: 1.2rem;
+}
+.modal p {
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+.modal-regions {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  background: #f5f9f5;
+  border-radius: 10px;
+  font-size: 0.9rem;
+}
+.modal-regions li {
+  padding: 2px 0;
+}
+.modal-regions .muted {
+  color: var(--muted);
+}
+.modal-actions {
+  display: flex;
+  gap: 12px;
+}
+.modal-actions button {
   flex: 1;
 }

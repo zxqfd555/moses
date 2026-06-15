@@ -32,7 +32,8 @@ namespace NMoses {
         virtual ~IPathFinder() = default;
     };
 
-    // Factory: returns the solver registered under `name`, or nullptr if unknown.
-    // Known names: "branch_and_bound", "poi_combination".
+    // Factory for the route solver. There is a single solver ("poi_combination");
+    // `name` is accepted for forward compatibility but any value yields it. Never
+    // returns nullptr.
     std::unique_ptr<IPathFinder> CreatePathFinder(const std::string& name);
 } // namespace NMoses

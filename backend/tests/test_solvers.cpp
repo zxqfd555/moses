@@ -1,6 +1,5 @@
 #include <gtest/gtest.h>
 
-#include "moses/algorithms/branch_and_bound.h"
 #include "moses/algorithms/poi_combination.h"
 #include "moses/algorithms/scorer.h"
 
@@ -43,43 +42,6 @@ namespace {
         return req;
     }
 
-    TEST(BranchAndBound, FindsLoopBackToStart) {
-        const TSquare sq = MakeSquare();
-        TScoringConfig cfg;
-        TRouteScorer scorer(sq.Graph, cfg);
-        TBranchAndBoundFinder finder;
-        TTimeBudget budget = TTimeBudget::FromSeconds(5.0);
-
-        const TRouteRequest req = LoopRequest({48.700, 2.100}, sq.Perimeter - 50, sq.Perimeter + 50);
-        const TSearchResult result = finder.Find(req, sq.Graph, scorer, budget);
-
-        ASSERT_FALSE(result.Candidates.empty());
-        EXPECT_GT(result.NodesExplored, 0u);
-        const TRouteCandidate& best = result.Candidates.front();
-        // A loop starts and ends at the start node.
-        EXPECT_EQ(best.Nodes.front(), sq.A);
-        EXPECT_EQ(best.Nodes.back(), sq.A);
-        EXPECT_GE(best.Scored.LengthMeters, req.MinLengthMeters);
-        EXPECT_LE(best.Scored.LengthMeters, req.MaxLengthMeters);
-        // The full loop passes the castle.
-        EXPECT_GT(best.Scored.PoiScore, 0.0);
-    }
-
-    TEST(BranchAndBound, RespectsMaxLengthPruning) {
-        const TSquare sq = MakeSquare();
-        TScoringConfig cfg;
-        TRouteScorer scorer(sq.Graph, cfg);
-        TBranchAndBoundFinder finder;
-        TTimeBudget budget = TTimeBudget::FromSeconds(5.0);
-
-        // Max length below the perimeter: the loop cannot be closed, so no candidate.
-        const TRouteRequest req = LoopRequest({48.700, 2.100}, 50.0, sq.Perimeter - 100);
-        const TSearchResult result = finder.Find(req, sq.Graph, scorer, budget);
-        for (const auto& c : result.Candidates) {
-            EXPECT_LE(c.Scored.LengthMeters, req.MaxLengthMeters);
-        }
-    }
-
     TEST(PoiCombination, FindsRouteThroughCastleLoop) {
         const TSquare sq = MakeSquare();
         TScoringConfig cfg;
@@ -92,6 +54,8 @@ namespace {
         const TSearchResult result = finder.Find(req, sq.Graph, scorer, budget);
 
         ASSERT_FALSE(result.Candidates.empty());
+        // NodesExplored counts full candidate routes built & scored — non-zero here.
+        EXPECT_GT(result.NodesExplored, 0u);
         bool anyCastle = false;
         for (const auto& c : result.Candidates) {
             if (c.Scored.PoiScore > 0.0) {
@@ -124,9 +88,11 @@ namespace {
         }
     }
 
-    TEST(PathFinderFactory, KnownAndUnknown) {
-        EXPECT_NE(CreatePathFinder("branch_and_bound"), nullptr);
+    TEST(PathFinderFactory, AlwaysReturnsTheSolver) {
+        // Only one solver exists now; the factory yields it for any name and never
+        // returns nullptr.
         EXPECT_NE(CreatePathFinder("poi_combination"), nullptr);
-        EXPECT_EQ(CreatePathFinder("does_not_exist"), nullptr);
+        EXPECT_NE(CreatePathFinder("does_not_exist"), nullptr);
+        EXPECT_NE(CreatePathFinder(""), nullptr);
     }
 } // namespace

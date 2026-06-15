@@ -6,6 +6,45 @@ import { useEffect, useRef, useState } from "react";
 import { geocode } from "../api";
 import type { Suggestion } from "../types";
 
+// A small emoji per friendly category, for a production-style icon on each row.
+const CATEGORY_EMOJI: Record<string, string> = {
+  City: "🏙️",
+  Town: "🏙️",
+  Village: "🏡",
+  Hamlet: "🏡",
+  Suburb: "🏘️",
+  Neighbourhood: "🏘️",
+  Locality: "📍",
+  "Train station": "🚉",
+  "Train stop": "🚉",
+  "Bus stop": "🚌",
+  Airport: "✈️",
+  Museum: "🏛️",
+  Attraction: "📸",
+  Viewpoint: "🔭",
+  Gallery: "🖼️",
+  Castle: "🏰",
+  Monument: "🗿",
+  Ruins: "🏚️",
+  Peak: "⛰️",
+  Water: "💧",
+  River: "💧",
+  Park: "🌳",
+  Garden: "🌷",
+  Hotel: "🏨",
+  Restaurant: "🍽️",
+  Cafe: "☕",
+  Hospital: "🏥",
+  University: "🎓",
+  School: "🏫",
+  Street: "🛣️",
+  Address: "🏠",
+};
+
+function categoryEmoji(category: string): string {
+  return CATEGORY_EMOJI[category] ?? "📍";
+}
+
 interface PlaceInputProps {
   label: string;
   placeholder: string;
@@ -63,8 +102,14 @@ export default function PlaceInput({ label, placeholder, value, onChange }: Plac
         <ul className="suggestions">
           {suggestions.map((s, i) => (
             <li key={i} onMouseDown={() => pick(s)}>
-              <span className="suggestion-label">{s.label}</span>
-              <span className="suggestion-type">{s.type}</span>
+              <span className="suggestion-icon" aria-hidden>
+                {categoryEmoji(s.category)}
+              </span>
+              <span className="suggestion-text">
+                <span className="suggestion-name">{s.name || s.label}</span>
+                {s.context && <span className="suggestion-context">{s.context}</span>}
+              </span>
+              {s.category && <span className="suggestion-type">{s.category}</span>}
             </li>
           ))}
         </ul>

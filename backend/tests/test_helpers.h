@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -48,6 +49,14 @@ namespace NMosesTest {
         return std::string("/tmp/moses_test_") + std::to_string(::getpid()) + "_" + name;
     }
 
+    // Stage the sample Geofabrik index into a cache dir so TPbfTileSource resolves
+    // regions from disk (no network) in tests.
+    inline void StageRegionIndex(const std::string& cacheDir) {
+        std::filesystem::create_directories(cacheDir);
+        std::ofstream out(cacheDir + "/geofabrik-index-v1.json");
+        out << LoadFixtureText("geofabrik_index_sample.json");
+    }
+
     // A fake HTTP client that records calls and returns a canned response, so unit
     // tests never touch the network.
     struct TFakeHttpClient : NMoses::IHttpClient {
@@ -75,7 +84,8 @@ namespace NMosesTest {
 
         int DownloadCalls = 0;
         // Writes NextBody to destPath (so tests can stage a fake file on disk).
-        bool Download(const std::string& url, const std::string& destPath) override {
+        bool Download(const std::string& url, const std::string& destPath,
+                      const NMoses::TDownloadProgress& progress = {}) override {
             ++DownloadCalls;
             Urls.push_back(url);
             if (NextStatus < 200 || NextStatus >= 300) {
@@ -83,6 +93,9 @@ namespace NMosesTest {
             }
             std::ofstream out(destPath, std::ios::binary);
             out << NextBody;
+            if (progress) {
+                progress(static_cast<int64_t>(NextBody.size()), static_cast<int64_t>(NextBody.size()));
+            }
             return true;
         }
     };

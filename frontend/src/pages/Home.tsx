@@ -1,22 +1,30 @@
 // The landing page: pick a start (and optional end), tweak length / debug
-// options, and launch a search. On submit we POST the request, get a token, and
-// navigate to the searching screen.
+// options, and launch a search. On submit we first check whether the area needs
+// a one-time map download (and confirm with the user if so), then POST the
+// request, get a token, and navigate to the searching screen.
 
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import PlaceInput from "../components/PlaceInput";
-import { startSearch } from "../api";
+import { checkDownload, startSearch } from "../api";
+import { haversineMeters } from "../geo";
 import {
   DEBUG,
   DEFAULT_MAX_KM,
   DEFAULT_MAX_ROUTES,
   DEFAULT_MAX_SOLVE_SECONDS,
   DEFAULT_MIN_KM,
-  DEFAULT_SOLVER,
-  SOLVERS,
 } from "../config";
-import type { Suggestion } from "../types";
+import type { DownloadCheck, SearchRequest, Suggestion } from "../types";
+
+// "ural-fed-district" -> "Ural Federal District" for a friendlier prompt.
+function prettyRegion(name: string): string {
+  return name
+    .replace(/-/g, " ")
+    .replace(/\bfed\b/gi, "Federal")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 export default function Home() {
   const navigate = useNavigate();
@@ -26,10 +34,26 @@ export default function Home() {
   const [minKm, setMinKm] = useState(DEFAULT_MIN_KM);
   const [maxKm, setMaxKm] = useState(DEFAULT_MAX_KM);
   const [maxRoutes, setMaxRoutes] = useState(DEFAULT_MAX_ROUTES);
-  const [solver, setSolver] = useState(DEFAULT_SOLVER);
   const [maxSeconds, setMaxSeconds] = useState(DEFAULT_MAX_SOLVE_SECONDS);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  // When the area needs a map download, we hold the request and ask the user to
+  // confirm before kicking it off.
+  const [pendingReq, setPendingReq] = useState<SearchRequest | null>(null);
+  const [downloadInfo, setDownloadInfo] = useState<DownloadCheck | null>(null);
+
+  // POST the search and move to the waiting screen.
+  async function launch(req: SearchRequest) {
+    setSubmitting(true);
+    try {
+      const token = await startSearch(req);
+      navigate(`/searching/${token}`);
+    } catch (e) {
+      setError(String(e));
+      setSubmitting(false);
+    }
+  }
 
   async function handleSubmit() {
     if (!start) {
@@ -40,23 +64,53 @@ export default function Home() {
       setError("Minimum length can't exceed the maximum.");
       return;
     }
-    setError("");
-    setSubmitting(true);
-    try {
-      const token = await startSearch({
-        start: [start.lat, start.lon],
-        end: end ? [end.lat, end.lon] : undefined,
-        minLengthMeters: minKm * 1000,
-        maxLengthMeters: maxKm * 1000,
-        maxRoutes,
-        solver,
-        maxSolveSeconds: maxSeconds,
-      });
-      navigate(`/searching/${token}`);
-    } catch (e) {
-      setError(String(e));
-      setSubmitting(false);
+    // For an A→B search, the straight-line gap is the shortest any route can be.
+    // If it already exceeds the max length, no route can fit — fail fast.
+    if (end) {
+      const straightKm = haversineMeters([start.lat, start.lon], [end.lat, end.lon]) / 1000;
+      if (straightKm > maxKm) {
+        setError(
+          `Start and end are ${straightKm.toFixed(1)} km apart in a straight line, ` +
+            `which is farther than the maximum length (${maxKm} km). ` +
+            `Increase the max length or choose closer points.`,
+        );
+        return;
+      }
     }
+    setError("");
+
+    const req: SearchRequest = {
+      start: [start.lat, start.lon],
+      end: end ? [end.lat, end.lon] : undefined,
+      minLengthMeters: minKm * 1000,
+      maxLengthMeters: maxKm * 1000,
+      maxRoutes,
+      maxSolveSeconds: maxSeconds,
+    };
+
+    // First find out if we'd have to download a regional map. If so, ask first.
+    setSubmitting(true);
+    const check = await checkDownload(req);
+    setSubmitting(false);
+    if (check.needsDownload) {
+      setPendingReq(req);
+      setDownloadInfo(check);
+      return;
+    }
+    launch(req);
+  }
+
+  function confirmDownload() {
+    if (!pendingReq) return;
+    const req = pendingReq;
+    setDownloadInfo(null);
+    setPendingReq(null);
+    launch(req);
+  }
+
+  function cancelDownload() {
+    setDownloadInfo(null);
+    setPendingReq(null);
   }
 
   return (
@@ -110,20 +164,10 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Debug controls — let you pick the solver and bound its run time. */}
+        {/* Debug control — bound how long the solver may run. */}
         {DEBUG && (
           <div className="debug-panel">
             <span className="debug-tag">debug</span>
-            <div className="length-field">
-              <label>Solver</label>
-              <select value={solver} onChange={(e) => setSolver(e.target.value)}>
-                {SOLVERS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </div>
             <div className="length-field">
               <label>Max solve time (s)</label>
               <input
@@ -142,6 +186,40 @@ export default function Home() {
           {submitting ? "Starting…" : "Find routes"}
         </button>
       </div>
+
+      {/* One-time map download confirmation. */}
+      {downloadInfo && (
+        <div className="modal-backdrop" onClick={cancelDownload}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Download map for this area?</h3>
+            <p>
+              This is the first search here, so we need to download the map once
+              {downloadInfo.approxSizeMb > 0 && (
+                <> (about <strong>{downloadInfo.approxSizeMb} MB</strong>)</>
+              )}
+              . It's cached afterwards, so future searches here are instant.
+            </p>
+            {downloadInfo.regions.length > 0 && (
+              <ul className="modal-regions">
+                {downloadInfo.regions.map((r) => (
+                  <li key={r.name}>
+                    {prettyRegion(r.name)}
+                    {r.approxSizeMb > 0 && <span className="muted"> · ~{r.approxSizeMb} MB</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="modal-actions">
+              <button className="secondary" onClick={cancelDownload}>
+                Cancel
+              </button>
+              <button className="primary" onClick={confirmDownload}>
+                Download &amp; search
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -43,13 +43,16 @@ namespace NMoses {
     }
 
     double TScoringConfig::PoiBonus(const TPoi& poi) const {
+        // The Wikipedia treatment only applies to eligible kinds: a fountain with a
+        // `wikipedia` tag is still just a fountain (no bonus, no link).
+        const bool wiki = poi.OnWikipedia && IsWikipediaEligible(poi.Kind);
         // A church on Wikipedia is worth a fixed, higher amount rather than the
         // generic stack (per the product spec: 300 normally, 900 on Wikipedia).
         if (poi.Kind == EPoiKind::Church) {
-            return poi.OnWikipedia ? ChurchWikipediaBonus : ChurchBonus;
+            return wiki ? ChurchWikipediaBonus : ChurchBonus;
         }
         double bonus = PoiBonus(poi.Kind);
-        if (poi.OnWikipedia) {
+        if (wiki) {
             bonus += WikipediaBonus;
         }
         return bonus;
@@ -89,6 +92,15 @@ namespace NMoses {
             }
             cfg.WikipediaBonus = j.value("wikipediaBonus", cfg.WikipediaBonus);
             cfg.ChurchWikipediaBonus = j.value("churchWikipediaBonus", cfg.ChurchWikipediaBonus);
+            if (auto it = j.find("wikipediaEligibleKinds"); it != j.end() && it->is_array()) {
+                std::set<EPoiKind> kinds;
+                for (const auto& name : *it) {
+                    if (name.is_string()) {
+                        kinds.insert(PoiKindFromName(name.get<std::string>()));
+                    }
+                }
+                cfg.WikipediaEligibleKinds = std::move(kinds);
+            }
             if (auto it = j.find("poiCaps"); it != j.end()) {
                 const auto& c = *it;
                 cfg.DrinkingWaterMinSpacingMeters =
@@ -98,6 +110,8 @@ namespace NMoses {
                     c.value("churchMinSpacingMeters", cfg.ChurchMinSpacingMeters);
             }
             cfg.PoiVisitRadiusMeters = j.value("poiVisitRadiusMeters", cfg.PoiVisitRadiusMeters);
+            cfg.RoutePoiAnnotationRadiusMeters =
+                j.value("routePoiAnnotationRadiusMeters", cfg.RoutePoiAnnotationRadiusMeters);
         } catch (const std::exception& e) {
             spdlog::warn("scoring: failed to parse {} ({}); using defaults", path, e.what());
             return TScoringConfig{};

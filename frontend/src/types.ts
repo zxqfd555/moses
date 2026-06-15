@@ -5,8 +5,10 @@ export type LatLon = [number, number];
 
 // One geocoder suggestion (from /api/geocode).
 export interface Suggestion {
-  label: string;
-  type: string;
+  label: string; // full one-line text, used in the input box once picked
+  name: string; // primary line (the place's own name)
+  context: string; // secondary line (city / region / country)
+  category: string; // friendly type, e.g. "Town", "Train station"
   lat: number;
   lon: number;
 }
@@ -36,7 +38,13 @@ export interface Route {
 }
 
 // Possible job states while polling /api/search/{token}.
-export type JobState = "pending" | "preparing" | "solving" | "done" | "error";
+export type JobState =
+  | "pending"
+  | "downloading"
+  | "preparing"
+  | "solving"
+  | "done"
+  | "error";
 
 // The full job document the backend stores and we poll.
 export interface JobStatus {
@@ -48,6 +56,10 @@ export interface JobStatus {
   error?: string;
   tilesTotal?: number;
   tilesDone?: number;
+  // One-time region download progress (present while state === "downloading").
+  downloadRegion?: string;
+  downloadBytes?: number;
+  downloadTotalBytes?: number;
 }
 
 // The search parameters the form collects.
@@ -57,6 +69,12 @@ export interface SearchRequest {
   minLengthMeters: number;
   maxLengthMeters: number;
   maxRoutes: number;
-  solver: string;
   maxSolveSeconds: number;
+}
+
+// Reply from /api/search/check: whether a one-time map download is needed first.
+export interface DownloadCheck {
+  needsDownload: boolean;
+  regions: { name: string; approxSizeMb: number }[];
+  approxSizeMb: number;
 }

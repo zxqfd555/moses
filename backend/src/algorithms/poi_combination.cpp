@@ -9,8 +9,6 @@
 
 namespace NMoses {
     namespace {
-        constexpr uint32_t NO_NODE = std::numeric_limits<uint32_t>::max();
-
         uint64_t PairKey(uint32_t a, uint32_t b) {
             return (static_cast<uint64_t>(a) << 32) | b;
         }
@@ -39,16 +37,14 @@ namespace NMoses {
                                               const TRouteScorer& scorer, TTimeBudget& budget) {
         TSearchResult result;
 
-        auto startNodeOpt = graph.NearestNode(request.Start, 2000.0);
-        if (!startNodeOpt) {
+        // Snap endpoints to routable nodes that share a connected component (so the
+        // direct start->goal path actually exists — no snapping onto dead fragments).
+        const TGraph::TEndpointSnap snap = graph.SnapEndpoints(request.Start, request.End, 2000.0);
+        if (!snap.Connected) {
             return result;
         }
-        const uint32_t startNode = *startNodeOpt;
-        const uint32_t goalNode =
-            request.IsLoop() ? startNode : graph.NearestNode(*request.End, 2000.0).value_or(NO_NODE);
-        if (goalNode == NO_NODE) {
-            return result;
-        }
+        const uint32_t startNode = *snap.StartNode;
+        const uint32_t goalNode = *snap.GoalNode;
 
         const TScoringConfig& cfg = scorer.GetConfig();
 
@@ -68,7 +64,10 @@ namespace NMoses {
             if (detour > request.MaxLengthMeters) {
                 continue;
             }
-            auto node = graph.NearestNode(poi.Location, 200.0);
+            // Only consider a POI a stop if the path can pass within the SCORING
+            // radius of it (a node that close exists). Otherwise the detour would
+            // earn no bonus — a pointless out-and-back to a spot we never reach.
+            auto node = graph.NearestNode(poi.Location, cfg.PoiVisitRadiusMeters);
             if (!node) {
                 continue;
             }
@@ -169,6 +168,7 @@ namespace NMoses {
                     if (p.size() < 2) {
                         continue;
                     }
+                    ++result.NodesExplored;  // a full candidate route we built & scored
                     TScoredRoute sc = scorer.Score(p);
                     if (sc.LengthMeters > request.MaxLengthMeters) {
                         continue;
@@ -197,6 +197,7 @@ namespace NMoses {
             if (fullPath.size() < 2) {
                 return;
             }
+            ++result.NodesExplored;  // a full candidate route we built & scored
             TScoredRoute scored = scorer.Score(fullPath);
             if (scored.LengthMeters < request.MinLengthMeters ||
                 scored.LengthMeters > request.MaxLengthMeters) {
@@ -231,7 +232,6 @@ namespace NMoses {
                     stop = true;
                     break;
                 }
-                ++result.NodesExplored;
 
                 // Cheap straight-line prune: start -> stops... -> goal.
                 double straight = 0.0;

@@ -27,8 +27,9 @@ inline constexpr int DEFAULT_MAX_ROUTES = 5;
         // How many distinct routes to return (best score first).
         int MaxRoutes = DEFAULT_MAX_ROUTES;
 
-        // Debug controls exposed in the UI.
-        std::string Solver = "branch_and_bound";
+        // Solver id. Only "poi_combination" exists; kept for forward compatibility.
+        std::string Solver = "poi_combination";
+        // Debug control exposed in the UI: how long the solver may run.
         double MaxSolveSeconds = DEFAULT_MAX_SOLVE_SECONDS;
 
         bool IsLoop() const {

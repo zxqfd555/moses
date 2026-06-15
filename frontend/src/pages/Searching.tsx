@@ -43,8 +43,20 @@ export default function Searching() {
 
   // Friendly description of the current phase.
   let phase = "Starting…";
-  if (status?.state === "preparing") {
-    phase = "Downloading the map around you…";
+  let downloadPct: number | null = null;
+  if (status?.state === "downloading") {
+    const done = status.downloadBytes ?? 0;
+    const total = status.downloadTotalBytes ?? 0;
+    const mb = (b: number) => (b / (1024 * 1024)).toFixed(0);
+    phase = "Downloading map (one-time)";
+    if (total > 0) {
+      downloadPct = Math.min(100, Math.round((done / total) * 100));
+      phase += ` — ${mb(done)} / ${mb(total)} MB`;
+    } else if (done > 0) {
+      phase += ` — ${mb(done)} MB`;
+    }
+  } else if (status?.state === "preparing") {
+    phase = "Preparing the map around you…";
     if (status.tilesTotal) {
       phase += ` (${status.tilesDone ?? 0}/${status.tilesTotal} tiles)`;
     }
@@ -61,6 +73,11 @@ export default function Searching() {
             <div className="spinner" />
             <h2>Finding the best routes for you</h2>
             <p>{phase}</p>
+            {downloadPct !== null && (
+              <div className="progress-bar">
+                <div className="progress-fill" style={{ width: `${downloadPct}%` }} />
+              </div>
+            )}
           </>
         ) : (
           <>

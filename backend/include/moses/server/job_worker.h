@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 
+#include "moses/formats/route_request.h"
 #include "moses/graph/overpass.h"
 #include "moses/storage/durable_storage.h"
 #include "moses/util/geo.h"
@@ -26,6 +27,12 @@ namespace NMoses {
     //           -> done      (routes available) | error (message available)
     class TJobWorker {
     public:
+        // One region whose extract must be downloaded before a request can run.
+        struct TRegionDownload {
+            std::string Name;
+            int ApproxSizeMb = 0;
+        };
+
         struct TConfig {
             std::string CacheDir = "maps_cache";
             std::string ScoringConfigPath = "config/scoring.json";
@@ -52,6 +59,11 @@ namespace NMoses {
 
         // Hand a token (whose "pending" job is already in storage) to the pool.
         void Enqueue(const std::string& token);
+
+        // Regions whose extract is not yet on disk and would have to be downloaded
+        // to serve this request (empty when everything needed is already cached).
+        // A purely local check — no network — so the UI can prompt before starting.
+        std::vector<TRegionDownload> PlanDownload(const TRouteRequest& request) const;
 
     private:
         IDurableStorage& Storage;
