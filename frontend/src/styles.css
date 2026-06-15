@@ -1,0 +1,393 @@
+/* ---------------------------------------------------------------------------
+   Global styles for Hiker. Plain CSS, no framework, so it's easy to tweak.
+   Colors are kept in CSS variables at the top.
+--------------------------------------------------------------------------- */
+:root {
+  --green: #2f7d3a;
+  --green-dark: #1b5e20;
+  --green-light: #43a047;
+  --ink: #1f2a24;
+  --paper: #ffffff;
+  --muted: #6b7a70;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  --radius: 16px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  color: var(--ink);
+  background: #eef3ee;
+}
+
+button.primary {
+  width: 100%;
+  padding: 14px 18px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--green-light), var(--green-dark));
+  color: white;
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.2s ease;
+  box-shadow: 0 6px 16px rgba(47, 125, 58, 0.35);
+}
+button.primary:hover {
+  transform: translateY(-1px);
+}
+button.primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+  transform: none;
+}
+
+.error {
+  color: #c0392b;
+  font-size: 0.92rem;
+  margin: 4px 0;
+}
+
+/* ----------------------------- Home --------------------------------------- */
+.home {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Forest-path photo with a green wash; the gradient is the fallback if the
+     image fails to load. */
+  background:
+    linear-gradient(160deg, rgba(20, 50, 25, 0.55), rgba(10, 30, 15, 0.55)),
+    url("https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&w=1600&q=70")
+      center / cover no-repeat,
+    linear-gradient(160deg, #234d2b, #122915);
+  overflow: hidden;
+}
+
+.home-card {
+  position: relative;
+  z-index: 1;
+  width: min(440px, 92vw);
+  background: rgba(255, 255, 255, 0.96);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 28px 28px 24px;
+  backdrop-filter: blur(2px);
+}
+
+.brand {
+  margin: 0;
+  font-size: 2.4rem;
+  letter-spacing: -0.5px;
+  color: var(--green-dark);
+}
+.tagline {
+  margin: 4px 0 18px;
+  color: var(--muted);
+}
+
+.place-input {
+  position: relative;
+  margin-bottom: 14px;
+}
+.place-input label,
+.length-field label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.place-input input,
+.length-field input,
+.length-field select {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid #d6e0d8;
+  border-radius: 10px;
+  font-size: 0.98rem;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+.place-input input:focus,
+.length-field input:focus,
+.length-field select:focus {
+  border-color: var(--green-light);
+}
+
+.suggestions {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  background: white;
+  border: 1px solid #e0e8e1;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  max-height: 260px;
+  overflow-y: auto;
+}
+.suggestions li {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.suggestions li:hover {
+  background: #f0f7f1;
+}
+.suggestion-label {
+  font-size: 0.95rem;
+}
+.suggestion-type {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.length-row {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.length-field {
+  flex: 1;
+}
+
+.debug-panel {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  padding: 12px;
+  margin-bottom: 14px;
+  background: #f6faf6;
+  border: 1px dashed #c5d6c8;
+  border-radius: 10px;
+}
+.debug-tag,
+.debug-score {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #8a6d00;
+  background: #fff4cc;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+/* --------------------------- Searching ------------------------------------ */
+.searching {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    linear-gradient(160deg, rgba(20, 50, 25, 0.65), rgba(10, 30, 15, 0.7)),
+    url("https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&w=1600&q=70")
+      center / cover no-repeat,
+    linear-gradient(160deg, #234d2b, #122915);
+  color: white;
+  text-align: center;
+}
+.searching-content {
+  position: relative;
+  z-index: 1;
+  padding: 20px;
+}
+.searching-content h2 {
+  margin: 14px 0 6px;
+}
+.spinner {
+  width: 54px;
+  height: 54px;
+  margin: 0 auto;
+  border: 5px solid rgba(255, 255, 255, 0.3);
+  border-top-color: white;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------------------------- Results ------------------------------------- */
+.results {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 18px 48px;
+}
+.results-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.results-header h2 {
+  margin: 0;
+  color: var(--green-dark);
+}
+.back-link {
+  color: var(--green-dark);
+  text-decoration: none;
+  font-weight: 600;
+}
+.back-link:hover {
+  text-decoration: underline;
+}
+.empty {
+  color: var(--muted);
+}
+
+.route-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 18px;
+}
+.route-card {
+  background: var(--paper);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  transition: transform 0.1s ease;
+}
+.route-card:hover {
+  transform: translateY(-2px);
+}
+.route-preview {
+  display: block;
+  height: 180px;
+}
+.route-body {
+  padding: 14px 16px 16px;
+}
+.route-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.stat {
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+.route-details {
+  margin: 6px 0 12px;
+  font-size: 0.85rem;
+  color: var(--ink);
+}
+.notable-list {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+.notable-list li {
+  padding: 1px 0;
+}
+.notable-list a {
+  color: var(--green-dark);
+  font-weight: 600;
+}
+.summary-line {
+  color: var(--muted);
+}
+.forest-line {
+  margin-top: 4px;
+  color: #2f7d3a;
+  font-weight: 600;
+}
+
+.route-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.action {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--green-dark);
+  text-decoration: none;
+  padding: 6px 10px;
+  border: 1px solid #d6e0d8;
+  border-radius: 8px;
+}
+.action:hover {
+  background: #f0f7f1;
+}
+.debug-footer {
+  margin-top: 26px;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+/* ------------------------- Map POI emoji pins ----------------------------- */
+/* .poi-pin-wrap clears Leaflet's default divIcon box; .poi-pin is the badge. */
+.poi-pin-wrap {
+  background: none;
+  border: none;
+}
+.poi-pin {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  line-height: 1;
+  background: white;
+  border: 2px solid var(--green-dark);
+  border-radius: 50%;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+/* -------------------------- Full route page ------------------------------- */
+.route-page {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.route-page-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: white;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  flex-wrap: wrap;
+}
+.route-page-stats {
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+.route-page-actions a {
+  margin-left: 14px;
+  color: var(--green-dark);
+  font-weight: 600;
+  text-decoration: none;
+}
+.route-page-actions a:hover {
+  text-decoration: underline;
+}
+.route-page-map {
+  flex: 1;
+}

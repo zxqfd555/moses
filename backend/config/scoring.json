@@ -1,0 +1,56 @@
+{
+  // ---------------------------------------------------------------------------
+  // Route scoring weights. Edit freely — the backend reloads this file on every
+  // search. Comments (//) are allowed: the loader parses JSONC.
+  //
+  // Total route score = sum of per-meter weights along the path
+  //                   + sum of POI bonuses for points of interest visited.
+  // ---------------------------------------------------------------------------
+
+  // Per-meter weights. These ADD UP when several apply to the same meter
+  // (e.g. a forest path running along a river earns "path" + "alongWater").
+  "perMeter": {
+    "majorHighway": 1,   // 1 point / meter on a big through-road
+    "minorRoad": 3,      // 3 points / meter on a small road where cars may drive
+    "path": 6,           // 6 points / meter on a car-free trail (e.g. forest path)
+    "alongWater": 1,     // +1 point / meter when walking along a water-body shore
+    "park": 1            // +1 point / meter when walking through a park
+  },
+
+  // Walking the same ground twice earns nothing for those meters. Any segment
+  // whose midpoint lies within this many meters of already-covered geometry has
+  // its per-meter score multiplied by "rewalkScoreMultiplier".
+  "rewalkRadiusMeters": 10,
+  "rewalkScoreMultiplier": 0,
+
+  // One-off bonuses for points of interest the route passes near.
+  "poi": {
+    "belvedere": 500,           // a marked viewpoint / belvedere
+    "castle": 1000,             // a castle (see castleAccessibility below)
+    "touristAttraction": 600,   // a tourism attraction
+    "drinkingWater": 150,       // drinking-water fountain or spring
+    "beach": 1000,              // a beach
+    "church": 300,              // a church / place of worship
+    "other": 500                // FLAGGED: default for anything else interesting.
+                                // Calibrate this by hand once we see real data.
+  },
+
+  // A POI with a real Wikipedia article (OSM `wikipedia` tag — NOT wikidata or a
+  // website) is a noteworthy place: add this on top of its kind bonus. Churches
+  // are special-cased — a church on Wikipedia is worth churchWikipediaBonus
+  // outright (not church + wikipediaBonus).
+  "wikipediaBonus": 700,
+  "churchWikipediaBonus": 900,
+
+  // Distance a POI must be from the nearest counted POI of the same capped kind
+  // before it can score again. Prevents clusters of fountains/beaches inflating
+  // the score. Uncapped kinds (castle, belvedere, ...) always count.
+  "poiCaps": {
+    "drinkingWaterMinSpacingMeters": 3000,
+    "beachMinSpacingMeters": 10000,
+    "churchMinSpacingMeters": 5000
+  },
+
+  // How close (meters) the route polyline must pass to a POI to "visit" it.
+  "poiVisitRadiusMeters": 60
+}

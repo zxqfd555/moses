@@ -1,0 +1,10 @@
+{
+  // A partial config to prove JSONC parsing + selective overrides work.
+  "perMeter": {
+    "path": 10  // overridden; everything else keeps its default
+  },
+  "poi": {
+    "castle": 5000
+  },
+  "poiVisitRadiusMeters": 30
+}

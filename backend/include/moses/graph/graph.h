@@ -1,0 +1,103 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <unordered_map>
+#include <vector>
+
+#include "moses/formats/poi.h"
+#include "moses/formats/way.h"
+#include "moses/util/geo.h"
+
+namespace NMoses {
+    // A directed, walkable connection to another node. The graph stores both
+    // directions of every OSM segment so walks can go either way.
+    struct TGraphEdge {
+        uint32_t To = 0;
+        float LengthMeters = 0.0f;
+        EWayKind Kind = EWayKind::Unknown;
+        TWayAttributes Attrs;
+    };
+
+    // An immutable routing graph: nodes (coordinates), CSR adjacency, points of
+    // interest, and a coarse spatial grid for nearest-node lookups. Built by
+    // TGraphBuilder; consumed by the pathfinder and the solvers.
+    class TGraph {
+    public:
+        size_t NodeCount() const { return Locations.size(); }
+        size_t EdgeCount() const { return Edges.size(); }
+
+        const TGeoPoint& NodeLocation(uint32_t node) const { return Locations[node]; }
+
+        // Outgoing edges of a node (a contiguous slice of the CSR array).
+        std::span<const TGraphEdge> EdgesOf(uint32_t node) const {
+            return std::span<const TGraphEdge>(Edges.data() + EdgeOffsets[node],
+                                               EdgeOffsets[node + 1] - EdgeOffsets[node]);
+        }
+
+        const std::vector<TPoi>& Pois() const { return PoiList; }
+
+        // Convenience amenities along the way (all drinking water, toilets, picnic
+        // tables). These are NOT scored — they only annotate finished routes so the
+        // hiker knows where to refill, rest, or eat.
+        const std::vector<TPoi>& Amenities() const { return AmenityList; }
+
+        // The edge from `a` to `b`, if one exists (used by the scorer).
+        std::optional<TGraphEdge> EdgeBetween(uint32_t a, uint32_t b) const;
+
+        // Nearest node to a coordinate, within `maxMeters`. Empty if none.
+        std::optional<uint32_t> NearestNode(const TGeoPoint& p, double maxMeters = 1e12) const;
+
+    private:
+        friend class TGraphBuilder;
+
+        std::vector<TGeoPoint> Locations;
+        std::vector<uint32_t> EdgeOffsets;  // size NodeCount()+1 (CSR row pointers)
+        std::vector<TGraphEdge> Edges;      // size EdgeCount()
+        std::vector<TPoi> PoiList;
+        std::vector<TPoi> AmenityList;
+
+        // Spatial grid: cell key -> node ids in that cell. Cell size is fixed and
+        // small (~200 m) so nearest-node lookups touch only a few cells.
+        double GridCellDeg = 0.0;
+        std::unordered_map<int64_t, std::vector<uint32_t>> Grid;
+        // Occupied-cell extent, so the nearest-node ring search has a finite,
+        // data-derived bound (never an overflowing one).
+        int32_t GridMinX = 0, GridMaxX = 0, GridMinY = 0, GridMaxY = 0;
+
+        int64_t CellKey(int32_t cx, int32_t cy) const {
+            return (static_cast<int64_t>(cx) << 32) ^ static_cast<uint32_t>(cy);
+        }
+    };
+
+    // Accumulates nodes/edges/POIs from one or more parsed OSM tiles, then bakes an
+    // immutable TGraph. Vertices are merged by quantised coordinate, so segments of
+    // different ways that share an OSM node (identical coordinates) connect.
+    class TGraphBuilder {
+    public:
+        // Get-or-create the dense index for a coordinate.
+        uint32_t AddNode(const TGeoPoint& location);
+
+        // Add a walkable connection (both directions) between two existing nodes.
+        void AddEdge(uint32_t a, uint32_t b, EWayKind kind, const TWayAttributes& attrs);
+
+        void AddPoi(const TPoi& poi);
+        void AddAmenity(const TPoi& amenity);
+
+        size_t NodeCount() const { return Locations.size(); }
+
+        TGraph Build(double gridCellDeg = 0.002) const;
+
+    private:
+        std::vector<TGeoPoint> Locations;
+        // Quantised-coordinate key -> dense node index, for vertex merging.
+        std::unordered_map<int64_t, uint32_t> CoordToNode;
+        // Collected directed edges, grouped into CSR at Build() time.
+        std::vector<std::pair<uint32_t, TGraphEdge>> PendingEdges;
+        std::vector<TPoi> PoiList;
+        std::vector<TPoi> AmenityList;
+
+        static int64_t QuantiseKey(const TGeoPoint& p);
+    };
+} // namespace NMoses

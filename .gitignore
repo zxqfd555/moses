@@ -51,6 +51,13 @@ cmake_install.cmake
 Makefile
 install_manifest.txt
 compile_commands.json
+# ...but our hand-written project Makefiles ARE tracked.
+!backend/Makefile
+
+# Runtime artifacts (the backend writes these when run from its own dir).
+maps_cache/
+*.sqlite
+*.sqlite-journal
 
 # Temporary files
 *.tmp

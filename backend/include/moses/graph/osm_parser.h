@@ -1,0 +1,80 @@
+#pragma once
+
+#include <optional>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "moses/formats/poi.h"
+#include "moses/formats/way.h"
+#include "moses/graph/graph.h"
+#include "moses/util/geo.h"
+
+namespace NMoses {
+    // Classify a highway tag value into our coarse walking-surface kinds.
+    // Returns Unknown for unrecognised values (the caller may still keep them).
+    EWayKind ClassifyHighway(const std::string& highwayValue);
+
+    // The result of classifying a POI: our coarse kind plus the specific OSM value
+    // that triggered it (e.g. kind=Other, subtype="monument").
+    struct TPoiClassification {
+        EPoiKind Kind = EPoiKind::Other;
+        std::string Subtype;
+    };
+
+    // Decide whether an OSM node's tags make it a point of interest, and of which
+    // kind/subtype. Empty if the node is not interesting.
+    std::optional<TPoiClassification> ClassifyPoiNode(const nlohmann::json& tags);
+
+    // Build a "learn more" URL from website/wikipedia/wikidata tags. Empty if none.
+    std::string DerivePoiLink(const nlohmann::json& tags);
+
+    // Decide whether an OSM node is a convenience amenity worth flagging on a route
+    // (drinking water, toilets, picnic table). Returns the normalised subtype
+    // ("water", "toilets", "picnic_table"); empty if it is none of these. Amenities
+    // are display-only and never scored.
+    std::optional<std::string> ClassifyAmenityNode(const nlohmann::json& tags);
+
+    // Accumulates parsed OSM elements from one or more Overpass tiles, then bakes a
+    // routing graph. Edge attributes (AlongWater / InPark) are derived in a second
+    // pass from water lines and park/forest polygons seen across all tiles.
+    class TOsmParser {
+    public:
+        // Feed one Overpass `out geom` JSON document (one tile). May be called many
+        // times before Build().
+        void AddOverpassJson(const nlohmann::json& root);
+
+        // Bake the accumulated data into an immutable graph.
+        //
+        // Castles are kept only if at least `castleMinNearby` OTHER marked points
+        // (POIs or amenities) lie within `castleAccessRadiusM`. The idea: a truly
+        // private château out in the fields has nothing mapped around it, whereas a
+        // visitable one sits in a town or has its grounds dotted with mapped
+        // features. Inaccessible castles are dropped so solvers don't chase them.
+        TGraph Build(double castleAccessRadiusM = 350.0, int castleMinNearby = 3) const;
+
+        // Exposed for testing / introspection.
+        size_t HighwayCount() const { return Highways.size(); }
+        size_t WaterVertexCount() const { return WaterVertices.size(); }
+        size_t ParkRingCount() const { return ParkRings.size(); }
+        size_t PoiCount() const { return Pois.size(); }
+        size_t AmenityCount() const { return Amenities.size(); }
+
+    private:
+        struct THighway {
+            EWayKind Kind = EWayKind::Unknown;
+            std::vector<TGeoPoint> Geometry;
+        };
+        struct TPolygon {
+            std::vector<TGeoPoint> Ring;
+            TBoundingBox Bounds;   // cached for quick rejection in point-in-polygon
+            bool IsForest = false; // forest/wood (vs. a plain park) — for the stat
+        };
+
+        std::vector<THighway> Highways;
+        std::vector<TGeoPoint> WaterVertices;
+        std::vector<TPolygon> ParkRings;
+        std::vector<TPoi> Pois;
+        std::vector<TPoi> Amenities;
+    };
+} // namespace NMoses

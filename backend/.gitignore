@@ -1,0 +1,16 @@
+# Build output
+build/
+
+# OSM shard cache — downloaded on demand and reused across runs.
+maps_cache/
+
+# SQLite database files written at runtime.
+*.sqlite
+*.sqlite-journal
+*.db
+
+# CMake / Conan junk
+CMakeUserPresets.json
+compile_commands.json
+CMakeCache.txt
+CMakeFiles

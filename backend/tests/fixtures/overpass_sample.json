@@ -1,0 +1,90 @@
+{
+  "version": 0.6,
+  "generator": "fixture",
+  "elements": [
+    {
+      "type": "way",
+      "id": 1,
+      "tags": { "highway": "path" },
+      "geometry": [
+        { "lat": 48.7000, "lon": 2.1000 },
+        { "lat": 48.7000, "lon": 2.1010 },
+        { "lat": 48.7000, "lon": 2.1020 }
+      ]
+    },
+    {
+      "type": "way",
+      "id": 2,
+      "tags": { "highway": "residential" },
+      "geometry": [
+        { "lat": 48.7000, "lon": 2.1020 },
+        { "lat": 48.7010, "lon": 2.1020 }
+      ]
+    },
+    {
+      "type": "way",
+      "id": 3,
+      "tags": { "highway": "primary" },
+      "geometry": [
+        { "lat": 48.7000, "lon": 2.1000 },
+        { "lat": 48.7010, "lon": 2.1020 }
+      ]
+    },
+    {
+      "type": "way",
+      "id": 4,
+      "tags": { "waterway": "river", "name": "Test River" },
+      "geometry": [
+        { "lat": 48.70005, "lon": 2.1011 },
+        { "lat": 48.70005, "lon": 2.1022 }
+      ]
+    },
+    {
+      "type": "way",
+      "id": 5,
+      "tags": { "leisure": "park", "name": "Test Park" },
+      "geometry": [
+        { "lat": 48.7002, "lon": 2.1016 },
+        { "lat": 48.7002, "lon": 2.1024 },
+        { "lat": 48.7008, "lon": 2.1024 },
+        { "lat": 48.7008, "lon": 2.1016 },
+        { "lat": 48.7002, "lon": 2.1016 }
+      ]
+    },
+    {
+      "type": "node",
+      "id": 100,
+      "lat": 48.7001,
+      "lon": 2.1005,
+      "tags": { "historic": "castle", "name": "Test Castle" }
+    },
+    {
+      "type": "node",
+      "id": 101,
+      "lat": 48.7009,
+      "lon": 2.1012,
+      "tags": { "tourism": "viewpoint", "name": "Test Viewpoint" }
+    },
+    {
+      "type": "node",
+      "id": 102,
+      "lat": 48.7000,
+      "lon": 2.1018,
+      "tags": { "amenity": "drinking_water" }
+    },
+    {
+      "type": "node",
+      "id": 103,
+      "lat": 48.7000,
+      "lon": 2.1012,
+      "tags": { "amenity": "toilets" }
+    },
+    {
+      "type": "node",
+      "id": 104,
+      "lat": 48.7000,
+      "lon": 2.1015,
+      "tags": { "leisure": "picnic_table" }
+    }
+  ]
+}
