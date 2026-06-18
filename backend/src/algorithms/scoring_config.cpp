@@ -23,7 +23,11 @@ namespace NMoses {
         if (attrs.AlongWater) {
             score += AlongWaterPerMeter;
         }
-        if (attrs.InPark) {
+        // Park and forest are mutually exclusive (set so in TOsmParser::Build), so at
+        // most one of these fires — a forest path is worth the same as a park path.
+        if (attrs.InForest) {
+            score += ForestPerMeter;
+        } else if (attrs.InPark) {
             score += ParkPerMeter;
         }
         return score;
@@ -46,14 +50,28 @@ namespace NMoses {
         // The Wikipedia treatment only applies to eligible kinds: a fountain with a
         // `wikipedia` tag is still just a fountain (no bonus, no link).
         const bool wiki = poi.OnWikipedia && IsWikipediaEligible(poi.Kind);
-        // A church on Wikipedia is worth a fixed, higher amount rather than the
-        // generic stack (per the product spec: 300 normally, 900 on Wikipedia).
-        if (poi.Kind == EPoiKind::Church) {
-            return wiki ? ChurchWikipediaBonus : ChurchBonus;
+
+        double bonus;
+        if (poi.Kind == EPoiKind::Castle) {
+            // A castle/manor's worth scales with how rich and varied its surroundings
+            // are (a real, visitable place), on top of the flat castle bonus.
+            bonus = CastleBonus + CastleCategoryBonus * poi.NearbyCategories
+                                + CastlePointBonus * poi.NearbyPoints;
+        } else {
+            // A subtype override (e.g. artwork, memorial) beats the generic kind bonus.
+            auto it = SubtypeBonus.find(poi.Subtype);
+            bonus = (it != SubtypeBonus.end()) ? it->second : PoiBonus(poi.Kind);
         }
-        double bonus = PoiBonus(poi.Kind);
         if (wiki) {
             bonus += WikipediaBonus;
+        }
+
+        // Extras that apply to any kind: a photo to show, and heritage listing.
+        if (!poi.PhotoUrl.empty()) {
+            bonus += PhotoBonus;
+        }
+        if (poi.IsHeritage) {
+            bonus += HeritageBonus;
         }
         return bonus;
     }
@@ -76,9 +94,11 @@ namespace NMoses {
                 cfg.PathPerMeter = pm.value("path", cfg.PathPerMeter);
                 cfg.AlongWaterPerMeter = pm.value("alongWater", cfg.AlongWaterPerMeter);
                 cfg.ParkPerMeter = pm.value("park", cfg.ParkPerMeter);
+                cfg.ForestPerMeter = pm.value("forest", cfg.ForestPerMeter);
             }
             cfg.RewalkRadiusMeters = j.value("rewalkRadiusMeters", cfg.RewalkRadiusMeters);
             cfg.RewalkScoreMultiplier = j.value("rewalkScoreMultiplier", cfg.RewalkScoreMultiplier);
+            cfg.RevisitEdgePenalty = j.value("revisitEdgePenalty", cfg.RevisitEdgePenalty);
 
             if (auto it = j.find("poi"); it != j.end()) {
                 const auto& p = *it;
@@ -90,8 +110,18 @@ namespace NMoses {
                 cfg.ChurchBonus = p.value("church", cfg.ChurchBonus);
                 cfg.OtherBonus = p.value("other", cfg.OtherBonus);
             }
+            cfg.CastleCategoryBonus = j.value("castleCategoryBonus", cfg.CastleCategoryBonus);
+            cfg.CastlePointBonus = j.value("castlePointBonus", cfg.CastlePointBonus);
             cfg.WikipediaBonus = j.value("wikipediaBonus", cfg.WikipediaBonus);
-            cfg.ChurchWikipediaBonus = j.value("churchWikipediaBonus", cfg.ChurchWikipediaBonus);
+            cfg.PhotoBonus = j.value("photoBonus", cfg.PhotoBonus);
+            cfg.HeritageBonus = j.value("heritageBonus", cfg.HeritageBonus);
+            if (auto it = j.find("poiSubtype"); it != j.end() && it->is_object()) {
+                for (const auto& [subtype, value] : it->items()) {
+                    if (value.is_number()) {
+                        cfg.SubtypeBonus[subtype] = value.get<double>();
+                    }
+                }
+            }
             if (auto it = j.find("wikipediaEligibleKinds"); it != j.end() && it->is_array()) {
                 std::set<EPoiKind> kinds;
                 for (const auto& name : *it) {
@@ -110,6 +140,8 @@ namespace NMoses {
                     c.value("churchMinSpacingMeters", cfg.ChurchMinSpacingMeters);
             }
             cfg.PoiVisitRadiusMeters = j.value("poiVisitRadiusMeters", cfg.PoiVisitRadiusMeters);
+            cfg.SolverCandidateSpreadMeters =
+                j.value("solverCandidateSpreadMeters", cfg.SolverCandidateSpreadMeters);
             cfg.RoutePoiAnnotationRadiusMeters =
                 j.value("routePoiAnnotationRadiusMeters", cfg.RoutePoiAnnotationRadiusMeters);
         } catch (const std::exception& e) {

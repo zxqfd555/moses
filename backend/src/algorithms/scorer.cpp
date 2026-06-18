@@ -3,25 +3,28 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <unordered_set>
 
 #include "moses/util/proximity.h"
 
 namespace NMoses {
     namespace {
+        constexpr double M_PER_DEG_LAT = 6371000.0 * M_PI / 180.0;
+
         // Project p onto segment [a,b] on a local equirectangular plane. Returns the
         // clamped parameter t in [0,1] and the perpendicular distance in meters.
+        // `mPerLonA` is the metres-per-degree-longitude at a.Lat, precomputed by the
+        // caller once per vertex so the cos() isn't re-evaluated for every POI.
         struct TProjection {
             double T = 0.0;
             double DistanceMeters = 0.0;
         };
 
-        TProjection ProjectOntoSegment(const TGeoPoint& p, const TGeoPoint& a, const TGeoPoint& b) {
-            constexpr double M_PER_DEG_LAT = 6371000.0 * M_PI / 180.0;
-            const double mPerLon = M_PER_DEG_LAT * std::cos(a.Lat * M_PI / 180.0);
-
-            const double bx = (b.Lon - a.Lon) * mPerLon;
+        TProjection ProjectOntoSegment(const TGeoPoint& p, const TGeoPoint& a, const TGeoPoint& b,
+                                       double mPerLonA) {
+            const double bx = (b.Lon - a.Lon) * mPerLonA;
             const double by = (b.Lat - a.Lat) * M_PER_DEG_LAT;
-            const double px = (p.Lon - a.Lon) * mPerLon;
+            const double px = (p.Lon - a.Lon) * mPerLonA;
             const double py = (p.Lat - a.Lat) * M_PER_DEG_LAT;
 
             const double segLenSq = bx * bx + by * by;
@@ -33,6 +36,19 @@ namespace NMoses {
             const double cy = t * by;
             const double dist = std::sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
             return {t, dist};
+        }
+
+        // Metres-per-degree-longitude at a given latitude (the per-vertex constant above).
+        double MetersPerLon(double lat) {
+            return M_PER_DEG_LAT * std::cos(lat * M_PI / 180.0);
+        }
+
+        // Cell coordinate / packed key for the POI grid (matches TProximityGrid's scheme).
+        int32_t CellIndex(double v, double cellDeg) {
+            return static_cast<int32_t>(std::floor(v / cellDeg));
+        }
+        int64_t PackCell(int32_t cx, int32_t cy) {
+            return (static_cast<int64_t>(cx) << 32) ^ static_cast<uint32_t>(cy);
         }
     } // namespace
 
@@ -64,6 +80,72 @@ namespace NMoses {
         , Config(config)
         , ExtraPlaces(std::move(extraPlaces))
     {
+        BuildPoiGrid();
+    }
+
+    // Index every scored POI into a grid whose cell ~ the POI visit radius. Global index
+    // [0, P) is Graph.Pois(), [P, P+E) is ExtraPlaces — so a later ascending-index scan
+    // reproduces the original "all Graph.Pois() then all ExtraPlaces" order exactly.
+    void TRouteScorer::BuildPoiGrid() {
+        GraphPoiCount = Graph.Pois().size();
+        PoiCellDeg = std::max(0.00005, Config.PoiVisitRadiusMeters / M_PER_DEG_LAT);
+        const auto add = [&](const TGeoPoint& loc, uint32_t globalIndex) {
+            PoiCells[PackCell(CellIndex(loc.Lon, PoiCellDeg), CellIndex(loc.Lat, PoiCellDeg))]
+                .push_back(globalIndex);
+        };
+        for (size_t i = 0; i < Graph.Pois().size(); ++i) {
+            add(Graph.Pois()[i].Location, static_cast<uint32_t>(i));
+        }
+        for (size_t j = 0; j < ExtraPlaces.size(); ++j) {
+            add(ExtraPlaces[j].Location, static_cast<uint32_t>(GraphPoiCount + j));
+        }
+    }
+
+    const TPoi& TRouteScorer::PoiByGlobalIndex(uint32_t globalIndex) const {
+        return globalIndex < GraphPoiCount ? Graph.Pois()[globalIndex]
+                                           : ExtraPlaces[globalIndex - GraphPoiCount];
+    }
+
+    std::vector<uint32_t> TRouteScorer::NearbyPoiIndices(const std::vector<TGeoPoint>& polyline,
+                                                         double radiusMeters) const {
+        const double cellMeters = PoiCellDeg * M_PER_DEG_LAT;
+        const double step = cellMeters;  // sample segments at one cell apart
+        // A POI within `radius` of the route is within `radius + step/2` of some sample,
+        // so this many cells out is a guaranteed superset (exact distance checked later).
+        const int reach =
+            std::max(1, static_cast<int>(std::ceil((radiusMeters + step * 0.5) / cellMeters)));
+
+        std::unordered_set<uint32_t> seen;
+        std::vector<uint32_t> out;
+        const auto addBlock = [&](const TGeoPoint& p) {
+            const int32_t cx = CellIndex(p.Lon, PoiCellDeg);
+            const int32_t cy = CellIndex(p.Lat, PoiCellDeg);
+            for (int dy = -reach; dy <= reach; ++dy) {
+                for (int dx = -reach; dx <= reach; ++dx) {
+                    auto it = PoiCells.find(PackCell(cx + dx, cy + dy));
+                    if (it == PoiCells.end()) {
+                        continue;
+                    }
+                    for (uint32_t gi : it->second) {
+                        if (seen.insert(gi).second) {
+                            out.push_back(gi);
+                        }
+                    }
+                }
+            }
+        };
+        // Walk the polyline, sampling each segment so even a long edge can't slip a cell.
+        for (size_t i = 0; i + 1 < polyline.size(); ++i) {
+            const TGeoPoint& a = polyline[i];
+            const TGeoPoint& b = polyline[i + 1];
+            const int steps = std::max(1, static_cast<int>(HaversineMeters(a, b) / step));
+            for (int s = 0; s <= steps; ++s) {
+                const double t = static_cast<double>(s) / steps;
+                addBlock(TGeoPoint{a.Lat + (b.Lat - a.Lat) * t, a.Lon + (b.Lon - a.Lon) * t});
+            }
+        }
+        std::sort(out.begin(), out.end());  // ascending global index == original scan order
+        return out;
     }
 
     double TRouteScorer::ScorePerMeter(const std::vector<TGeoPoint>& polyline,
@@ -122,10 +204,14 @@ namespace NMoses {
             return {};
         }
 
-        // Precompute cumulative arc length at each polyline vertex.
+        // Precompute cumulative arc length and metres-per-degree-longitude at each
+        // polyline vertex (the latter so projection skips a cos() per POI per segment).
         std::vector<double> cumLength(polyline.size(), 0.0);
+        std::vector<double> mPerLon(polyline.size(), 0.0);
+        mPerLon[0] = MetersPerLon(polyline[0].Lat);
         for (size_t i = 1; i < polyline.size(); ++i) {
             cumLength[i] = cumLength[i - 1] + HaversineMeters(polyline[i - 1], polyline[i]);
+            mPerLon[i] = MetersPerLon(polyline[i].Lat);
         }
 
         struct TVisit {
@@ -138,7 +224,8 @@ namespace NMoses {
             double bestDist = std::numeric_limits<double>::infinity();
             double bestArc = 0.0;
             for (size_t i = 0; i + 1 < polyline.size(); ++i) {
-                const TProjection pr = ProjectOntoSegment(poi.Location, polyline[i], polyline[i + 1]);
+                const TProjection pr =
+                    ProjectOntoSegment(poi.Location, polyline[i], polyline[i + 1], mPerLon[i]);
                 if (pr.DistanceMeters < bestDist) {
                     bestDist = pr.DistanceMeters;
                     const double segLen = cumLength[i + 1] - cumLength[i];
@@ -150,11 +237,10 @@ namespace NMoses {
             }
         };
 
-        for (const TPoi& poi : Graph.Pois()) {
-            consider(poi);
-        }
-        for (const TPoi& poi : ExtraPlaces) {
-            consider(poi);
+        // Only POIs near the route can matter: gather them from the grid (a conservative
+        // superset, in original scan order) instead of scanning every POI in the graph.
+        for (uint32_t gi : NearbyPoiIndices(polyline, Config.PoiVisitRadiusMeters)) {
+            consider(PoiByGlobalIndex(gi));
         }
 
         // Apply bonuses in route order so spacing caps work.

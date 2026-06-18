@@ -29,6 +29,10 @@ namespace NMoses {
         // "other" point understandable on the map.
         std::string Subtype;
 
+        // Free-text blurb from the OSM `description` tag, if any. Shown in the map
+        // popup so the hiker gets a sentence about the place.
+        std::string Description;
+
         // Optional "learn more" link (website / wikipedia / wikidata), for the map
         // popup. NOT used for the Wikipedia bonus or the card links.
         std::string Link;
@@ -40,6 +44,22 @@ namespace NMoses {
 
         // True iff WikipediaUrl is set (i.e. a real Wikipedia article).
         bool OnWikipedia = false;
+
+        // A direct image URL for this place (OSM `image`, or a Wikimedia Commons
+        // file resolved to a FilePath URL). Shown in the map popup behind the emoji
+        // and worth the photo bonus when present.
+        std::string PhotoUrl;
+
+        // True iff the object is a listed heritage monument (OSM `heritage` tag).
+        // Worth the heritage bonus.
+        bool IsHeritage = false;
+
+        // Surroundings of a castle/manor, computed at graph-build time: how many
+        // DISTINCT point categories, and how many points in total, lie within the
+        // castle-access radius. Drive the castle diversity bonus (50/category +
+        // 10/point) and the accessibility check. Zero for every other kind.
+        int NearbyCategories = 0;
+        int NearbyPoints = 0;
 
         // Set only for "extra places" loaded from the database, which carry an
         // explicit bonus (possibly negative). When present it overrides the

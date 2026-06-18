@@ -1,0 +1,403 @@
+{
+  "Saint-R\u00e9my-l\u00e8s-Chevreuse": {
+    "solveMs": 1111,
+    "capped": false,
+    "graphNodes": 312292,
+    "routes": [
+      {
+        "score": 119127.5,
+        "lengthMeters": 20295,
+        "forestMeters": 14551,
+        "hash": "1d037bbb46"
+      },
+      {
+        "score": 112401.7,
+        "lengthMeters": 20931,
+        "forestMeters": 13692,
+        "hash": "0bfca45d58"
+      },
+      {
+        "score": 102224.5,
+        "lengthMeters": 20673,
+        "forestMeters": 11712,
+        "hash": "0642188630"
+      },
+      {
+        "score": 96788.5,
+        "lengthMeters": 20548,
+        "forestMeters": 10580,
+        "hash": "7ed2d43368"
+      },
+      {
+        "score": 94003.1,
+        "lengthMeters": 20862,
+        "forestMeters": 9328,
+        "hash": "83cea24414"
+      }
+    ]
+  },
+  "Gif-sur-Yvette RER": {
+    "solveMs": 1689,
+    "capped": false,
+    "graphNodes": 370385,
+    "routes": [
+      {
+        "score": 93867.9,
+        "lengthMeters": 20935,
+        "forestMeters": 6282,
+        "hash": "e4a32146a0"
+      },
+      {
+        "score": 93339.5,
+        "lengthMeters": 20969,
+        "forestMeters": 7181,
+        "hash": "dabfb02a00"
+      },
+      {
+        "score": 92943.3,
+        "lengthMeters": 20291,
+        "forestMeters": 7772,
+        "hash": "a243920755"
+      },
+      {
+        "score": 91889.5,
+        "lengthMeters": 20626,
+        "forestMeters": 7182,
+        "hash": "b5f68f6e26"
+      },
+      {
+        "score": 89624.3,
+        "lengthMeters": 20954,
+        "forestMeters": 7520,
+        "hash": "75acaea35f"
+      }
+    ]
+  },
+  "Rambouillet gare": {
+    "solveMs": 569,
+    "capped": false,
+    "graphNodes": 74779,
+    "routes": [
+      {
+        "score": 114445.4,
+        "lengthMeters": 20066,
+        "forestMeters": 9345,
+        "hash": "7f96af930a"
+      },
+      {
+        "score": 112443.6,
+        "lengthMeters": 20490,
+        "forestMeters": 9525,
+        "hash": "1e07feb6cd"
+      },
+      {
+        "score": 111833.2,
+        "lengthMeters": 20921,
+        "forestMeters": 7339,
+        "hash": "166ac00587"
+      },
+      {
+        "score": 110177.9,
+        "lengthMeters": 20281,
+        "forestMeters": 13225,
+        "hash": "22c6da5382"
+      },
+      {
+        "score": 108322.6,
+        "lengthMeters": 20987,
+        "forestMeters": 11321,
+        "hash": "a85d2ff668"
+      }
+    ]
+  },
+  "Bourg-la-Reine RER": {
+    "solveMs": 31038,
+    "capped": false,
+    "graphNodes": 1154192,
+    "routes": [
+      {
+        "score": 147887.0,
+        "lengthMeters": 20847,
+        "forestMeters": 0,
+        "hash": "a4ccc59f77"
+      },
+      {
+        "score": 123207.4,
+        "lengthMeters": 20248,
+        "forestMeters": 0,
+        "hash": "95485ce5d3"
+      },
+      {
+        "score": 84067.5,
+        "lengthMeters": 17237,
+        "forestMeters": 394,
+        "hash": "0b5cee479b"
+      },
+      {
+        "score": 58244.1,
+        "lengthMeters": 13914,
+        "forestMeters": 2689,
+        "hash": "67dc69cf5a"
+      },
+      {
+        "score": 47532.0,
+        "lengthMeters": 9945,
+        "forestMeters": 2358,
+        "hash": "cd7958e48d"
+      }
+    ]
+  },
+  "Ch\u00e2telet": {
+    "solveMs": 60076,
+    "capped": true,
+    "graphNodes": 1213080,
+    "routes": [
+      {
+        "score": 274631.7,
+        "lengthMeters": 20024,
+        "forestMeters": 0,
+        "hash": "69bfdcac6c"
+      },
+      {
+        "score": 261845.8,
+        "lengthMeters": 20988,
+        "forestMeters": 0,
+        "hash": "bfbc922a58"
+      },
+      {
+        "score": 259966.2,
+        "lengthMeters": 19819,
+        "forestMeters": 0,
+        "hash": "52afa83341"
+      },
+      {
+        "score": 255626.9,
+        "lengthMeters": 20934,
+        "forestMeters": 0,
+        "hash": "532e397174"
+      },
+      {
+        "score": 240092.5,
+        "lengthMeters": 20890,
+        "forestMeters": 0,
+        "hash": "04f1d50ffa"
+      }
+    ]
+  },
+  "Versailles Ch\u00e2teau": {
+    "solveMs": 2877,
+    "capped": false,
+    "graphNodes": 587053,
+    "routes": [
+      {
+        "score": 133433.4,
+        "lengthMeters": 19834,
+        "forestMeters": 5467,
+        "hash": "026b24f2c6"
+      },
+      {
+        "score": 129042.0,
+        "lengthMeters": 20976,
+        "forestMeters": 4827,
+        "hash": "a24ea69cc4"
+      },
+      {
+        "score": 118557.2,
+        "lengthMeters": 18617,
+        "forestMeters": 5698,
+        "hash": "e5f475ebfd"
+      },
+      {
+        "score": 117211.4,
+        "lengthMeters": 19888,
+        "forestMeters": 539,
+        "hash": "16554d32c8"
+      },
+      {
+        "score": 116388.7,
+        "lengthMeters": 18028,
+        "forestMeters": 1516,
+        "hash": "a7a543cd60"
+      }
+    ]
+  },
+  "Meudon gare": {
+    "solveMs": 3924,
+    "capped": false,
+    "graphNodes": 1051173,
+    "routes": [
+      {
+        "score": 106698.0,
+        "lengthMeters": 20149,
+        "forestMeters": 2524,
+        "hash": "542c14a55b"
+      },
+      {
+        "score": 100766.6,
+        "lengthMeters": 20496,
+        "forestMeters": 1898,
+        "hash": "6723613927"
+      },
+      {
+        "score": 98943.7,
+        "lengthMeters": 19193,
+        "forestMeters": 3006,
+        "hash": "b573df6ac7"
+      },
+      {
+        "score": 98684.5,
+        "lengthMeters": 20693,
+        "forestMeters": 0,
+        "hash": "cfa9fe4663"
+      },
+      {
+        "score": 67173.9,
+        "lengthMeters": 16367,
+        "forestMeters": 4416,
+        "hash": "5ebbfe0766"
+      }
+    ]
+  },
+  "Sceaux RER": {
+    "solveMs": 6589,
+    "capped": false,
+    "graphNodes": 1099692,
+    "routes": [
+      {
+        "score": 94668.6,
+        "lengthMeters": 20435,
+        "forestMeters": 5407,
+        "hash": "d483e2be95"
+      },
+      {
+        "score": 78872.6,
+        "lengthMeters": 20726,
+        "forestMeters": 3385,
+        "hash": "98c983c95c"
+      },
+      {
+        "score": 78292.1,
+        "lengthMeters": 18321,
+        "forestMeters": 3607,
+        "hash": "820da3590a"
+      },
+      {
+        "score": 65026.7,
+        "lengthMeters": 17186,
+        "forestMeters": 2232,
+        "hash": "1c948f654c"
+      }
+    ]
+  },
+  "\u00c9tampes gare": {
+    "solveMs": 20279,
+    "capped": false,
+    "graphNodes": 83522,
+    "routes": [
+      {
+        "score": 99619.7,
+        "lengthMeters": 20996,
+        "forestMeters": 8851,
+        "hash": "357c70b722"
+      },
+      {
+        "score": 95623.6,
+        "lengthMeters": 20922,
+        "forestMeters": 9617,
+        "hash": "ac5714f901"
+      },
+      {
+        "score": 94015.4,
+        "lengthMeters": 20739,
+        "forestMeters": 4823,
+        "hash": "4a696ea2a4"
+      },
+      {
+        "score": 90325.6,
+        "lengthMeters": 20998,
+        "forestMeters": 7248,
+        "hash": "339212c348"
+      },
+      {
+        "score": 89458.0,
+        "lengthMeters": 20950,
+        "forestMeters": 8140,
+        "hash": "94c9a45baf"
+      }
+    ]
+  },
+  "Cergy Pr\u00e9fecture RER": {
+    "solveMs": 2735,
+    "capped": false,
+    "graphNodes": 352415,
+    "routes": [
+      {
+        "score": 95677.1,
+        "lengthMeters": 20749,
+        "forestMeters": 6594,
+        "hash": "7e1d1dfdb8"
+      },
+      {
+        "score": 95480.9,
+        "lengthMeters": 19972,
+        "forestMeters": 8438,
+        "hash": "5dea547d0d"
+      },
+      {
+        "score": 95392.8,
+        "lengthMeters": 20831,
+        "forestMeters": 5468,
+        "hash": "4127080e5f"
+      },
+      {
+        "score": 93787.6,
+        "lengthMeters": 20589,
+        "forestMeters": 5801,
+        "hash": "3034e245a0"
+      },
+      {
+        "score": 88716.6,
+        "lengthMeters": 20800,
+        "forestMeters": 5325,
+        "hash": "916022d934"
+      }
+    ]
+  },
+  "Combs-la-Ville gare": {
+    "solveMs": 901,
+    "capped": false,
+    "graphNodes": 332850,
+    "routes": [
+      {
+        "score": 94879.0,
+        "lengthMeters": 19017,
+        "forestMeters": 11423,
+        "hash": "80730a729e"
+      },
+      {
+        "score": 86561.1,
+        "lengthMeters": 20506,
+        "forestMeters": 3451,
+        "hash": "d6a71e3474"
+      },
+      {
+        "score": 86289.4,
+        "lengthMeters": 20709,
+        "forestMeters": 5111,
+        "hash": "467c2637da"
+      },
+      {
+        "score": 85625.5,
+        "lengthMeters": 19612,
+        "forestMeters": 7619,
+        "hash": "9e82d3e848"
+      },
+      {
+        "score": 83608.0,
+        "lengthMeters": 20222,
+        "forestMeters": 6082,
+        "hash": "8ee628cec7"
+      }
+    ]
+  }
+}

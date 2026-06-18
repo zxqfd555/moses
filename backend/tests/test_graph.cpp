@@ -89,33 +89,89 @@ namespace {
         EXPECT_NEAR(g.Pois()[0].Location.Lat, 48.7005, 1e-4);  // centroid
     }
 
-    TEST(Graph, CastleAccessibilityHeuristic) {
-        // A lone castle (nothing else mapped nearby) is treated as private -> dropped.
-        const auto lonely = nlohmann::json::parse(R"({"elements":[
-            {"type":"node","id":1,"lat":48.70,"lon":2.10,"tags":{"historic":"castle"}}
-        ]})");
-        {
-            TOsmParser parser;
-            parser.AddOverpassJson(lonely);
-            EXPECT_EQ(parser.Build().Pois().size(), 0u) << "lonely castle should be dropped";
-        }
-
-        // A castle with >=3 other marked points within 350 m is kept.
-        const auto inTown = nlohmann::json::parse(R"({"elements":[
-            {"type":"node","id":1,"lat":48.70,"lon":2.10,"tags":{"historic":"castle"}},
-            {"type":"node","id":2,"lat":48.7003,"lon":2.10,"tags":{"tourism":"viewpoint"}},
-            {"type":"node","id":3,"lat":48.70,"lon":2.1004,"tags":{"tourism":"viewpoint"}},
-            {"type":"node","id":4,"lat":48.7002,"lon":2.1002,"tags":{"tourism":"artwork"}}
-        ]})");
-        {
-            TOsmParser parser;
-            parser.AddOverpassJson(inTown);
-            const TGraph g = parser.Build();
+    namespace {
+        int CountCastles(const TGraph& g) {
             int castles = 0;
             for (const auto& p : g.Pois()) {
                 if (p.Kind == EPoiKind::Castle) ++castles;
             }
-            EXPECT_EQ(castles, 1) << "castle with mapped surroundings should be kept";
+            return castles;
+        }
+    } // namespace
+
+    TEST(Graph, CastleKeptWhenVisitorAccessDocumented) {
+        // Opening hours / visitor hours / a fee keep a castle/manor even with nothing
+        // mapped around it.
+        for (const std::string tags : {
+                 R"({"historic":"castle","opening_hours":"Mo-Su 09:00-17:00"})",
+                 R"({"historic":"fort","opening_hours:visitors":"Apr-Oct 10:00-18:00"})",
+                 R"({"historic":"manor","fee":"yes"})"}) {
+            TOsmParser parser;
+            parser.AddOverpassJson(nlohmann::json::parse(
+                R"({"elements":[{"type":"node","id":1,"lat":48.70,"lon":2.10,"tags":)" + tags + "}]}"));
+            EXPECT_EQ(CountCastles(parser.Build()), 1) << tags;
+        }
+    }
+
+    TEST(Graph, CastleKeptByCategoryDiversity) {
+        // No visitor access, but >=5 DISTINCT categories within 350 m -> kept.
+        // Categories here: castle, viewpoint, church, memorial, museum = 5.
+        const auto rich = nlohmann::json::parse(R"({"elements":[
+            {"type":"node","id":1,"lat":48.70,"lon":2.10,"tags":{"historic":"castle"}},
+            {"type":"node","id":2,"lat":48.7003,"lon":2.10,"tags":{"tourism":"viewpoint"}},
+            {"type":"node","id":3,"lat":48.70,"lon":2.1004,"tags":{"amenity":"place_of_worship"}},
+            {"type":"node","id":4,"lat":48.7002,"lon":2.1002,"tags":{"historic":"memorial"}},
+            {"type":"node","id":5,"lat":48.7001,"lon":2.1003,"tags":{"tourism":"museum"}}
+        ]})");
+        TOsmParser parser;
+        parser.AddOverpassJson(rich);
+        const TGraph g = parser.Build();
+        EXPECT_EQ(CountCastles(g), 1) << ">=5 categories keeps the castle";
+        for (const auto& p : g.Pois()) {
+            if (p.Kind == EPoiKind::Castle) {
+                EXPECT_EQ(p.NearbyCategories, 5) << "diversity is stamped for scoring";
+            }
+        }
+    }
+
+    TEST(Graph, CastleDroppedWhenIsolated) {
+        // No visitor access, only 3 categories, no toilets, few points -> dropped.
+        const auto sparse = nlohmann::json::parse(R"({"elements":[
+            {"type":"node","id":1,"lat":48.70,"lon":2.10,"tags":{"historic":"castle"}},
+            {"type":"node","id":2,"lat":48.7003,"lon":2.10,"tags":{"tourism":"viewpoint"}},
+            {"type":"node","id":3,"lat":48.7002,"lon":2.1002,"tags":{"historic":"memorial"}}
+        ]})");
+        TOsmParser parser;
+        parser.AddOverpassJson(sparse);
+        EXPECT_EQ(CountCastles(parser.Build()), 0)
+            << "3 categories, no toilets, <15 points -> dropped";
+    }
+
+    TEST(Graph, CastleKeptByToiletsOrPointDensity) {
+        // 3 categories AND toilets present -> kept (castle, viewpoint, toilets).
+        const auto withWc = nlohmann::json::parse(R"({"elements":[
+            {"type":"node","id":1,"lat":48.70,"lon":2.10,"tags":{"historic":"castle"}},
+            {"type":"node","id":2,"lat":48.7003,"lon":2.10,"tags":{"tourism":"viewpoint"}},
+            {"type":"node","id":3,"lat":48.7002,"lon":2.1002,"tags":{"amenity":"toilets"}}
+        ]})");
+        {
+            TOsmParser parser;
+            parser.AddOverpassJson(withWc);
+            EXPECT_EQ(CountCastles(parser.Build()), 1) << "3 categories + toilets keeps the castle";
+        }
+
+        // >=15 points within 350 m keep it even with only 2 categories (castle + water).
+        nlohmann::json elements = nlohmann::json::array();
+        elements.push_back({{"type", "node"}, {"id", 1}, {"lat", 48.70}, {"lon", 2.10},
+                            {"tags", {{"historic", "castle"}}}});
+        for (int i = 0; i < 15; ++i) {
+            elements.push_back({{"type", "node"}, {"id", 100 + i}, {"lat", 48.70 + 0.0001 * i},
+                                {"lon", 2.1001}, {"tags", {{"amenity", "drinking_water"}}}});
+        }
+        {
+            TOsmParser parser;
+            parser.AddOverpassJson(nlohmann::json{{"elements", elements}});
+            EXPECT_EQ(CountCastles(parser.Build()), 1) << ">=15 points keeps the castle";
         }
     }
 

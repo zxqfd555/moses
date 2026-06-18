@@ -86,6 +86,9 @@ export default function RouteCard({ token, index, route }: RouteCardProps) {
           <span className="stat">▼ {loss} m</span>
           {attractions.length > 0 && <span className="stat">★ {attractions.length} POIs</span>}
           {DEBUG && <span className="stat debug-score">score {Math.round(route.score)}</span>}
+          {DEBUG && route.foundAtMs !== undefined && (
+            <span className="stat debug-score">found @ {(route.foundAtMs / 1000).toFixed(2)}s</span>
+          )}
         </div>
 
         {/* What you'll see along the way: sights up top, conveniences below. */}

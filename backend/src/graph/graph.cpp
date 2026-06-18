@@ -5,6 +5,8 @@
 #include <functional>
 #include <limits>
 #include <numeric>
+#include <queue>
+#include <utility>
 
 namespace NMoses {
     // --- TGraph ----------------------------------------------------------------
@@ -199,26 +201,138 @@ namespace NMoses {
         AmenityList.push_back(amenity);
     }
 
-    TGraph TGraphBuilder::Build(double gridCellDeg) const {
+    // Iteratively strip dead-end tails that reach no scored POI. A degree-1 node with no
+    // POI within `protectRadiusM` can never sit on a sensible route (a route into it must
+    // turn back — a penalised out-and-back), so removing it, and cascading back to the
+    // first real junction, shrinks the graph without touching any through-path or POI
+    // access. Returns the surviving locations + edges (node ids compacted).
+    static void PruneNoPoiDeadEnds(std::vector<TGeoPoint>& locations,
+                                   std::vector<std::pair<uint32_t, TGraphEdge>>& edges,
+                                   const std::vector<TPoi>& pois, double protectRadiusM) {
+        const size_t n = locations.size();
+        if (n == 0) {
+            return;
+        }
+        // Undirected adjacency and degree (PendingEdges already holds both directions).
+        std::vector<std::vector<uint32_t>> adj(n);
+        for (const auto& [from, e] : edges) {
+            adj[from].push_back(e.To);
+        }
+
+        // Protect nodes near a scored POI so its access stays reachable. POIs go into a
+        // coarse grid (cell ~ radius) so each node is a few cell lookups.
+        constexpr double kMperDeg = 6371000.0 * M_PI / 180.0;
+        const double cellDeg = std::max(0.0001, protectRadiusM / kMperDeg);
+        const auto cellKey = [&](const TGeoPoint& p) {
+            const int32_t cx = static_cast<int32_t>(std::floor(p.Lon / cellDeg));
+            const int32_t cy = static_cast<int32_t>(std::floor(p.Lat / cellDeg));
+            return (static_cast<int64_t>(cx) << 32) ^ static_cast<uint32_t>(cy);
+        };
+        std::unordered_map<int64_t, std::vector<TGeoPoint>> poiGrid;
+        for (const TPoi& poi : pois) {
+            poiGrid[cellKey(poi.Location)].push_back(poi.Location);
+        }
+        const auto poiNear = [&](const TGeoPoint& p) {
+            const int32_t cx = static_cast<int32_t>(std::floor(p.Lon / cellDeg));
+            const int32_t cy = static_cast<int32_t>(std::floor(p.Lat / cellDeg));
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    auto it = poiGrid.find((static_cast<int64_t>(cx + dx) << 32) ^
+                                           static_cast<uint32_t>(cy + dy));
+                    if (it == poiGrid.end()) {
+                        continue;
+                    }
+                    for (const TGeoPoint& q : it->second) {
+                        if (HaversineMeters(p, q) <= protectRadiusM) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        };
+        std::vector<char> prot(n, 0);
+        for (uint32_t v = 0; v < n; ++v) {
+            prot[v] = poiNear(locations[v]) ? 1 : 0;
+        }
+
+        // Leaf-strip: repeatedly remove unprotected degree<=1 nodes, cascading.
+        std::vector<int> deg(n);
+        for (uint32_t v = 0; v < n; ++v) {
+            deg[v] = static_cast<int>(adj[v].size());
+        }
+        std::vector<char> removed(n, 0);
+        std::queue<uint32_t> q;
+        for (uint32_t v = 0; v < n; ++v) {
+            if (!prot[v] && deg[v] <= 1) {
+                q.push(v);
+            }
+        }
+        while (!q.empty()) {
+            const uint32_t v = q.front();
+            q.pop();
+            if (removed[v] || prot[v] || deg[v] > 1) {
+                continue;
+            }
+            removed[v] = 1;
+            for (uint32_t nb : adj[v]) {
+                if (!removed[nb] && --deg[nb] <= 1 && !prot[nb]) {
+                    q.push(nb);
+                }
+            }
+        }
+
+        // Compact surviving nodes and remap edges.
+        std::vector<uint32_t> remap(n, 0xFFFFFFFFu);
+        std::vector<TGeoPoint> keptLoc;
+        keptLoc.reserve(n);
+        for (uint32_t v = 0; v < n; ++v) {
+            if (!removed[v]) {
+                remap[v] = static_cast<uint32_t>(keptLoc.size());
+                keptLoc.push_back(locations[v]);
+            }
+        }
+        std::vector<std::pair<uint32_t, TGraphEdge>> keptEdges;
+        keptEdges.reserve(edges.size());
+        for (const auto& [from, e] : edges) {
+            if (removed[from] || removed[e.To]) {
+                continue;
+            }
+            TGraphEdge ne = e;
+            ne.To = remap[e.To];
+            keptEdges.emplace_back(remap[from], ne);
+        }
+        locations.swap(keptLoc);
+        edges.swap(keptEdges);
+    }
+
+    TGraph TGraphBuilder::Build(double gridCellDeg, bool pruneDeadEnds) const {
         TGraph g;
-        g.Locations = Locations;
         g.PoiList = PoiList;
         g.AmenityList = AmenityList;
         g.GridCellDeg = gridCellDeg;
 
-        const size_t nodeCount = Locations.size();
+        // Optionally strip no-POI dead-end tails before baking the graph.
+        std::vector<TGeoPoint> locations = Locations;
+        std::vector<std::pair<uint32_t, TGraphEdge>> pendingEdges = PendingEdges;
+        if (pruneDeadEnds) {
+            PruneNoPoiDeadEnds(locations, pendingEdges, PoiList, 80.0);
+        }
+
+        g.Locations = locations;
+        const size_t nodeCount = locations.size();
 
         // Build CSR adjacency: count per node, prefix-sum offsets, scatter edges.
         g.EdgeOffsets.assign(nodeCount + 1, 0);
-        for (const auto& [from, edge] : PendingEdges) {
+        for (const auto& [from, edge] : pendingEdges) {
             ++g.EdgeOffsets[from + 1];
         }
         for (size_t i = 0; i < nodeCount; ++i) {
             g.EdgeOffsets[i + 1] += g.EdgeOffsets[i];
         }
-        g.Edges.resize(PendingEdges.size());
+        g.Edges.resize(pendingEdges.size());
         std::vector<uint32_t> cursor(g.EdgeOffsets.begin(), g.EdgeOffsets.end() - 1);
-        for (const auto& [from, edge] : PendingEdges) {
+        for (const auto& [from, edge] : pendingEdges) {
             g.Edges[cursor[from]++] = edge;
         }
 
@@ -234,7 +348,7 @@ namespace NMoses {
             }
             return x;
         };
-        for (const auto& [from, edge] : PendingEdges) {
+        for (const auto& [from, edge] : pendingEdges) {
             const uint32_t a = find(from);
             const uint32_t b = find(edge.To);
             if (a != b) {
@@ -256,7 +370,7 @@ namespace NMoses {
         // Build the spatial grid and track the occupied-cell extent.
         bool first = true;
         for (uint32_t node = 0; node < nodeCount; ++node) {
-            const TGeoPoint& p = Locations[node];
+            const TGeoPoint& p = locations[node];
             const int32_t cx = static_cast<int32_t>(std::floor(p.Lon / gridCellDeg));
             const int32_t cy = static_cast<int32_t>(std::floor(p.Lat / gridCellDeg));
             g.Grid[g.CellKey(cx, cy)].push_back(node);

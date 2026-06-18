@@ -255,6 +255,7 @@ namespace NMoses {
         });
 
         TOsmParser parser;
+        parser.PruneDeadEnds = Config.PruneDeadEnds;  // drop no-POI dead-end tails
         for (const TTile& tile : tiles) {
             parser.AddOverpassJson(source->FetchTile(tile));
         }
@@ -345,6 +346,7 @@ namespace NMoses {
         nlohmann::json routesJson = nlohmann::json::array();
         for (const TRouteCandidate& cand : distinct) {
             TRoute route = TRouteScorer::ToRoute(cand.Scored);
+            route.FoundAtMs = cand.FoundAtMs;  // debug: when in the solve it appeared
             // Re-annotate the POIs shown on the map: every POI within the (uncapped)
             // annotation radius of the finished route gets an icon, so the user sees
             // everything they walk past — not just the spacing-capped scored set.
@@ -377,7 +379,13 @@ namespace NMoses {
                 "min/max length, raising the solve time, or moving the start a little.";
         }
         doc["nodesExplored"] = search.NodesExplored;
+        doc["solveMs"] = solveMs;
         doc["debug"]["nodesExplored"] = search.NodesExplored;
+        doc["debug"]["aStarCalls"] = search.AStarCalls;
+        doc["debug"]["contractedNodes"] = search.ContractedNodes;
+        doc["debug"]["contractedEdges"] = search.ContractedEdges;
+        doc["debug"]["precomputeMicros"] = search.PrecomputeMicros;
+        doc["debug"]["dijkstraMicros"] = search.DijkstraMicros;
         doc["debug"]["solveMs"] = solveMs;
         doc["debug"]["routesReturned"] = routesJson.size();
         doc["debug"]["candidatesFound"] = candidatesFound;

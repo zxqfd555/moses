@@ -14,11 +14,17 @@ namespace NMoses {
     struct TRouteCandidate {
         std::vector<uint32_t> Nodes;
         TScoredRoute Scored;
+        int64_t FoundAtMs = 0;  // debug: ms since the solve budget started when found
     };
 
     struct TSearchResult {
         std::vector<TRouteCandidate> Candidates;  // sorted best-score first
-        uint64_t NodesExplored = 0;               // debug: how many states we visited
+        uint64_t NodesExplored = 0;               // debug: full candidate routes built & scored
+        uint64_t AStarCalls = 0;                  // debug: total A* runs (one per route leg)
+        uint64_t ContractedNodes = 0;             // debug: nodes in the contracted A* graph
+        uint64_t ContractedEdges = 0;             // debug: edges in the contracted A* graph
+        uint64_t PrecomputeMicros = 0;            // debug: leg-router build time (contraction + Dijkstra)
+        uint64_t DijkstraMicros = 0;              // debug: just the precompute Dijkstra passes
     };
 
     // Common interface for all solvers, so the server can swap them at will.

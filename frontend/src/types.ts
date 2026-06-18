@@ -19,9 +19,12 @@ export interface Poi {
   kind: string;
   name: string;
   subtype?: string; // specific OSM value, e.g. "monument", "viewpoint"
+  description?: string; // free-text blurb from the OSM `description` tag
   link?: string; // optional "learn more" URL (website / wikipedia / wikidata)
   wikipediaUrl?: string; // set only when there is a real Wikipedia article
   onWikipedia?: boolean; // true iff wikipediaUrl is set
+  photoUrl?: string; // direct image URL (OSM image / wikimedia_commons), shown in the popup
+  isHeritage?: boolean; // listed heritage monument (OSM `heritage` tag)
   bonus?: number;
 }
 
@@ -33,6 +36,7 @@ export interface Route {
   elevationGainMeters: number;
   elevationLossMeters: number;
   score: number;
+  foundAtMs?: number; // debug: ms into the solve when this route was found
   pois: Poi[];
   amenities?: Poi[]; // convenience stops (water, toilets, picnic tables)
 }

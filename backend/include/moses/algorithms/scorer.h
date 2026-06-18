@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 #include "moses/algorithms/scoring_config.h"
@@ -45,10 +46,29 @@ namespace NMoses {
         // The weights this scorer uses (solvers need them to bias path search).
         const TScoringConfig& GetConfig() const { return Config; }
 
+        // User-managed extra places (so the incremental scorer can index the same POIs).
+        const std::vector<TPoi>& GetExtraPlaces() const { return ExtraPlaces; }
+
     private:
         const TGraph& Graph;
         const TScoringConfig& Config;
         std::vector<TPoi> ExtraPlaces;
+
+        // Spatial index over the scored POIs (Graph.Pois() at global indices
+        // [0, P), then ExtraPlaces at [P, P+E)), built once in the constructor. It lets
+        // ScorePois test only POIs near the route instead of every POI in the graph —
+        // the dominant cost otherwise.
+        double PoiCellDeg = 0.0;
+        std::unordered_map<int64_t, std::vector<uint32_t>> PoiCells;  // cell -> global indices
+        size_t GraphPoiCount = 0;                                     // == P (split point)
+
+        void BuildPoiGrid();
+        const TPoi& PoiByGlobalIndex(uint32_t globalIndex) const;
+        // Global indices of POIs that could lie within `radiusMeters` of the polyline
+        // (a conservative superset — exact distance is still checked by the caller),
+        // returned in ascending index order so scoring order matches a full scan.
+        std::vector<uint32_t> NearbyPoiIndices(const std::vector<TGeoPoint>& polyline,
+                                               double radiusMeters) const;
 
         double ScorePerMeter(const std::vector<TGeoPoint>& polyline,
                              const std::vector<uint32_t>& nodePath, double& outLength,

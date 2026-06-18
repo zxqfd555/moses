@@ -13,19 +13,75 @@ namespace {
         TScoringConfig cfg;
         EXPECT_DOUBLE_EQ(cfg.PerMeterScore(EWayKind::MajorHighway, {}), 1.0);
         EXPECT_DOUBLE_EQ(cfg.PerMeterScore(EWayKind::MinorRoad, {}), 3.0);
-        EXPECT_DOUBLE_EQ(cfg.PerMeterScore(EWayKind::Path, {}), 6.0);
+        EXPECT_DOUBLE_EQ(cfg.PerMeterScore(EWayKind::Path, {}), 5.0);
         EXPECT_DOUBLE_EQ(cfg.PerMeterScore(EWayKind::Unknown, {}), 3.0) << "unknown ~ minor road";
         EXPECT_DOUBLE_EQ(cfg.PoiBonus(EPoiKind::Castle), 1000.0);
     }
 
+    TEST(ScoringConfig, SubtypePhotoAndHeritageBonuses) {
+        TScoringConfig cfg;
+
+        // Subtype overrides replace the generic kind bonus (artwork/memorial are
+        // both kind Other, normally 500).
+        TPoi artwork{.Kind = EPoiKind::Other, .Subtype = "artwork"};
+        TPoi memorial{.Kind = EPoiKind::Other, .Subtype = "memorial"};
+        TPoi plain{.Kind = EPoiKind::Other, .Subtype = "monument"};
+        EXPECT_DOUBLE_EQ(cfg.PoiBonus(artwork), 200.0);
+        EXPECT_DOUBLE_EQ(cfg.PoiBonus(memorial), 200.0);
+        EXPECT_DOUBLE_EQ(cfg.PoiBonus(plain), cfg.OtherBonus) << "no override -> kind bonus";
+
+        // A photo adds 50, heritage adds 150, and they stack on top of the base.
+        TPoi withPhoto{.Kind = EPoiKind::Other, .Subtype = "artwork", .PhotoUrl = "http://x/y.jpg"};
+        EXPECT_DOUBLE_EQ(cfg.PoiBonus(withPhoto), 200.0 + 50.0);
+
+        TPoi heritageChurch{.Kind = EPoiKind::Church, .Subtype = "church", .IsHeritage = true};
+        EXPECT_DOUBLE_EQ(cfg.PoiBonus(heritageChurch), cfg.ChurchBonus + 150.0);
+
+        TPoi loaded{.Kind = EPoiKind::Other, .Subtype = "memorial",
+                    .PhotoUrl = "http://x/y.jpg", .IsHeritage = true};
+        EXPECT_DOUBLE_EQ(cfg.PoiBonus(loaded), 200.0 + 50.0 + 150.0);
+    }
+
+    TEST(ScoringConfig, CastleDiversityAndChurchWikiBonuses) {
+        TScoringConfig cfg;
+        EXPECT_DOUBLE_EQ(cfg.ChurchBonus, 650.0);
+        EXPECT_DOUBLE_EQ(cfg.WikipediaBonus, 150.0);
+
+        // A castle's base scales with its surroundings: 1000 + 50/category + 10/point.
+        TPoi castle{.Kind = EPoiKind::Castle, .Subtype = "castle"};
+        castle.NearbyCategories = 8;
+        castle.NearbyPoints = 18;
+        EXPECT_DOUBLE_EQ(cfg.PoiBonus(castle), 1000.0 + 50.0 * 8 + 10.0 * 18);  // 1580
+        castle.IsHeritage = true;
+        EXPECT_DOUBLE_EQ(cfg.PoiBonus(castle), 1580.0 + 150.0);  // + heritage = 1730
+
+        // An isolated castle (no surroundings) is just the flat base.
+        TPoi lonely{.Kind = EPoiKind::Castle, .Subtype = "castle"};
+        EXPECT_DOUBLE_EQ(cfg.PoiBonus(lonely), cfg.CastleBonus);
+
+        // Church base 650, + 150 on Wikipedia (no special flat anymore).
+        TPoi wikiChurch{.Kind = EPoiKind::Church, .Subtype = "church", .OnWikipedia = true};
+        EXPECT_DOUBLE_EQ(cfg.PoiBonus(wikiChurch), 650.0 + 150.0);
+    }
+
     TEST(ScoringConfig, AttributesStack) {
         TScoringConfig cfg;
-        TWayAttributes attrs;
-        attrs.AlongWater = true;
-        attrs.InPark = true;
-        // Path (6) + along water (1) + park (1) = 8.
-        EXPECT_DOUBLE_EQ(cfg.PerMeterScore(EWayKind::Path, attrs), 8.0);
+        TWayAttributes parkWater;
+        parkWater.AlongWater = true;
+        parkWater.InPark = true;
+        // Path (5) + along water (1) + park (2) = 8.
+        EXPECT_DOUBLE_EQ(cfg.PerMeterScore(EWayKind::Path, parkWater), 8.0);
         EXPECT_DOUBLE_EQ(cfg.MaxPerMeterScore(), 8.0);
+
+        // A forest path is worth exactly as much as a park path (each +2), and the
+        // two don't stack (a forest is not also counted as a park).
+        TWayAttributes forest;
+        forest.InForest = true;
+        TWayAttributes park;
+        park.InPark = true;
+        EXPECT_DOUBLE_EQ(cfg.PerMeterScore(EWayKind::Path, forest), 7.0);
+        EXPECT_DOUBLE_EQ(cfg.PerMeterScore(EWayKind::Path, forest),
+                         cfg.PerMeterScore(EWayKind::Path, park));
     }
 
     TEST(ScoringConfig, JsoncOverrideLoads) {
@@ -39,7 +95,7 @@ namespace {
 
     TEST(ScoringConfig, MissingFileFallsBackToDefaults) {
         const TScoringConfig cfg = TScoringConfig::LoadFromFile("/no/such/file.json");
-        EXPECT_DOUBLE_EQ(cfg.PathPerMeter, 6.0);
+        EXPECT_DOUBLE_EQ(cfg.PathPerMeter, 5.0);
     }
 
     // Build a short straight path A-B-C of car-free path edges.
@@ -66,7 +122,7 @@ namespace {
         TScoringConfig cfg;
         TRouteScorer scorer(g.Graph, cfg);
         const TScoredRoute scored = scorer.Score({g.A, g.B, g.C});
-        EXPECT_NEAR(scored.PerMeterScore, 6.0 * (g.LenAB + g.LenBC), 1e-6);
+        EXPECT_NEAR(scored.PerMeterScore, 5.0 * (g.LenAB + g.LenBC), 1e-6);
         EXPECT_NEAR(scored.LengthMeters, g.LenAB + g.LenBC, 1e-6);
         EXPECT_DOUBLE_EQ(scored.PoiScore, 0.0);
     }
@@ -77,7 +133,7 @@ namespace {
         TRouteScorer scorer(g.Graph, cfg);
         // Out and back over A-B: the return leg is re-walked ground -> scores 0.
         const TScoredRoute scored = scorer.Score({g.A, g.B, g.A});
-        EXPECT_NEAR(scored.PerMeterScore, 6.0 * g.LenAB, 1e-6);
+        EXPECT_NEAR(scored.PerMeterScore, 5.0 * g.LenAB, 1e-6);
         EXPECT_NEAR(scored.LengthMeters, 2.0 * g.LenAB, 1e-6);
     }
 
@@ -118,8 +174,8 @@ namespace {
 
         TScoringConfig cfg;
         TRouteScorer scorer(graph, cfg);
-        // Castle (1000) + Wikipedia (700) = 1700.
-        EXPECT_DOUBLE_EQ(scorer.Score({na, nb, nc}).PoiScore, 1700.0);
+        // Castle base (1000; no surroundings stamped here) + Wikipedia (150) = 1150.
+        EXPECT_DOUBLE_EQ(scorer.Score({na, nb, nc}).PoiScore, 1150.0);
     }
 
     TEST(Scorer, ChurchBonusAndWikipedia) {
@@ -137,8 +193,8 @@ namespace {
             TRouteScorer scorer(graph, cfg);
             return scorer.Score({na, nb}).PoiScore;
         };
-        EXPECT_DOUBLE_EQ(scoreChurch(false), 300.0) << "plain church";
-        EXPECT_DOUBLE_EQ(scoreChurch(true), 900.0) << "church on Wikipedia is a flat 900";
+        EXPECT_DOUBLE_EQ(scoreChurch(false), 650.0) << "plain church";
+        EXPECT_DOUBLE_EQ(scoreChurch(true), 800.0) << "church (650) + Wikipedia (150)";
     }
 
     TEST(Scorer, WikipediaBonusOnlyForEligibleKinds) {
@@ -162,7 +218,7 @@ namespace {
         // If we make it eligible, the Wikipedia bonus applies again.
         cfg.WikipediaEligibleKinds.insert(EPoiKind::DrinkingWater);
         TRouteScorer eligibleScorer(graph, cfg);
-        EXPECT_DOUBLE_EQ(eligibleScorer.Score({na, nb}).PoiScore, 850.0);
+        EXPECT_DOUBLE_EQ(eligibleScorer.Score({na, nb}).PoiScore, 300.0);  // 150 + 150
     }
 
     TEST(Scorer, DrinkingWaterSpacingCap) {

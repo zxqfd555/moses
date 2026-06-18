@@ -34,13 +34,27 @@ function PoiMarker({ poi }: { poi: Poi }) {
   return (
     <Marker position={poi.location} icon={poiDivIcon(poi)}>
       <Popup>
+        {poi.photoUrl && (
+          <img
+            className="poi-photo"
+            src={poi.photoUrl}
+            alt={poiTitle(poi)}
+            loading="lazy"
+            // Hide gracefully if the image 404s or is hotlink-blocked.
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = "none";
+            }}
+          />
+        )}
         <strong>{poiTitle(poi)}</strong>
+        {poi.isHeritage && <span className="poi-badge">🏛️ heritage</span>}
         {poi.subtype && (
           <>
             <br />
             <span style={{ color: "#6b7a70" }}>{prettyLabel(poi.subtype)}</span>
           </>
         )}
+        {poi.description && <p className="poi-desc">{poi.description}</p>}
         {poi.link && (
           <>
             <br />

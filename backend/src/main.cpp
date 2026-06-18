@@ -9,6 +9,7 @@
 //   MOSES_CONFIG      scoring config path    (default config/scoring.json)
 //   MOSES_STATIC_DIR  built frontend to serve (default: none)
 //   MOSES_THREADS     worker threads         (default 2)
+//   MOSES_PRUNE_DEADENDS strip no-POI dead-end tails from the graph (default 1; 0=off)
 
 #include <cstdlib>
 #include <string>
@@ -54,6 +55,7 @@ int main() {
     workerConfig.OverpassEndpoint =
         Env("MOSES_OVERPASS_ENDPOINT", "https://overpass-api.de/api/interpreter");
     workerConfig.ThreadCount = threads;
+    workerConfig.PruneDeadEnds = Env("MOSES_PRUNE_DEADENDS", "1") != "0";
     TJobWorker worker(storage, *http, workerConfig);
     worker.Start();
 

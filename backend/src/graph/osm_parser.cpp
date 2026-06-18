@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+
+#include "moses/util/proximity.h"
 
 namespace NMoses {
     namespace {
@@ -58,69 +61,6 @@ namespace NMoses {
             return inside;
         }
 
-        // A coarse spatial hash over points, used to test "is this edge near water?".
-        class TPointGrid {
-        public:
-            explicit TPointGrid(double cellDeg) : CellDeg(cellDeg) {}
-
-            void Add(const TGeoPoint& p) {
-                Cells[Key(p)].push_back(p);
-            }
-
-            bool AnyWithin(const TGeoPoint& p, double meters) const {
-                const int32_t cx = Cell(p.Lon);
-                const int32_t cy = Cell(p.Lat);
-                for (int32_t dy = -1; dy <= 1; ++dy) {
-                    for (int32_t dx = -1; dx <= 1; ++dx) {
-                        auto it = Cells.find(PackKey(cx + dx, cy + dy));
-                        if (it == Cells.end()) {
-                            continue;
-                        }
-                        for (const TGeoPoint& q : it->second) {
-                            if (HaversineMeters(p, q) <= meters) {
-                                return true;
-                            }
-                        }
-                    }
-                }
-                return false;
-            }
-
-            // How many stored points lie within `meters` of p. The cell radius is
-            // widened so the scan covers the full query radius (not just 1 cell).
-            int CountWithin(const TGeoPoint& p, double meters) const {
-                const int32_t cx = Cell(p.Lon);
-                const int32_t cy = Cell(p.Lat);
-                const int32_t reach =
-                    static_cast<int32_t>(meters / (CellDeg * (M_PI / 180.0) * 6371000.0)) + 1;
-                int count = 0;
-                for (int32_t dy = -reach; dy <= reach; ++dy) {
-                    for (int32_t dx = -reach; dx <= reach; ++dx) {
-                        auto it = Cells.find(PackKey(cx + dx, cy + dy));
-                        if (it == Cells.end()) {
-                            continue;
-                        }
-                        for (const TGeoPoint& q : it->second) {
-                            if (HaversineMeters(p, q) <= meters) {
-                                ++count;
-                            }
-                        }
-                    }
-                }
-                return count;
-            }
-
-        private:
-            double CellDeg;
-            std::unordered_map<int64_t, std::vector<TGeoPoint>> Cells;
-
-            int32_t Cell(double v) const { return static_cast<int32_t>(std::floor(v / CellDeg)); }
-            int64_t PackKey(int32_t cx, int32_t cy) const {
-                return (static_cast<int64_t>(cx) << 32) ^ static_cast<uint32_t>(cy);
-            }
-            int64_t Key(const TGeoPoint& p) const { return PackKey(Cell(p.Lon), Cell(p.Lat)); }
-        };
-
         // How close an edge midpoint must be to water to count as "along water".
         constexpr double WATER_PROXIMITY_M = 25.0;
 
@@ -133,37 +73,6 @@ namespace NMoses {
             }
             const double n = static_cast<double>(pts.size());
             return TGeoPoint{lat / n, lon / n};
-        }
-
-        // Turn an OSM `wikipedia` tag value ("fr:Château de la Madeleine") into a
-        // URL. Empty if the value is absent or malformed.
-        std::string WikipediaUrlFromTag(const std::string& wp) {
-            if (wp.empty()) {
-                return "";
-            }
-            const auto colon = wp.find(':');
-            if (colon == std::string::npos) {
-                return "";
-            }
-            std::string lang = wp.substr(0, colon);
-            std::string title = wp.substr(colon + 1);
-            std::replace(title.begin(), title.end(), ' ', '_');  // Wikipedia uses underscores
-            return "https://" + lang + ".wikipedia.org/wiki/" + title;
-        }
-
-        // Assemble a TPoi from a classification plus the raw tags. The Wikipedia
-        // bonus/links depend ONLY on a real `wikipedia` tag.
-        TPoi BuildPoi(const TGeoPoint& loc, const nlohmann::json& tags,
-                      const TPoiClassification& cls) {
-            TPoi poi;
-            poi.Location = loc;
-            poi.Kind = cls.Kind;
-            poi.Subtype = cls.Subtype;
-            poi.Name = Tag(tags, "name");
-            poi.Link = DerivePoiLink(tags);
-            poi.WikipediaUrl = WikipediaUrlFromTag(Tag(tags, "wikipedia"));
-            poi.OnWikipedia = !poi.WikipediaUrl.empty();
-            return poi;
         }
 
         // Append a polyline to `out`, inserting extra points so consecutive samples
@@ -208,76 +117,8 @@ namespace NMoses {
         return EWayKind::Unknown;
     }
 
-    std::optional<TPoiClassification> ClassifyPoiNode(const nlohmann::json& tags) {
-        const std::string tourism = Tag(tags, "tourism");
-        const std::string historic = Tag(tags, "historic");
-        const std::string natural = Tag(tags, "natural");
-        const std::string amenity = Tag(tags, "amenity");
-        const std::string manMade = Tag(tags, "man_made");
-        const std::string leisure = Tag(tags, "leisure");
-        const std::string building = Tag(tags, "building");
-
-        // Most specific / highest value first. The subtype is the OSM value that
-        // matched, so the map can show "Monument" instead of a generic "other".
-        if (historic == "castle" || !Tag(tags, "castle_type").empty()) {
-            return TPoiClassification{EPoiKind::Castle, "castle"};
-        }
-        if (amenity == "place_of_worship" || building == "church" || building == "chapel" ||
-            building == "cathedral" || historic == "church") {
-            return TPoiClassification{EPoiKind::Church, "church"};
-        }
-        if (tourism == "viewpoint") {
-            return TPoiClassification{EPoiKind::Belvedere, "viewpoint"};
-        }
-        if (natural == "peak") {
-            return TPoiClassification{EPoiKind::Belvedere, "peak"};
-        }
-        if (tourism == "attraction") {
-            return TPoiClassification{EPoiKind::TouristAttraction, "attraction"};
-        }
-        if (natural == "beach") {
-            return TPoiClassification{EPoiKind::Beach, "beach"};
-        }
-        if (amenity == "drinking_water" || natural == "spring" || manMade == "water_well" ||
-            amenity == "fountain") {
-            const std::string subtype = !amenity.empty() ? amenity : (natural == "spring" ? "spring" : "water_well");
-            return TPoiClassification{EPoiKind::DrinkingWater, subtype};
-        }
-        // Other things worth a detour on a weekend hike — keep the precise subtype.
-        if (tourism == "museum" || tourism == "artwork" || tourism == "gallery" ||
-            tourism == "picnic_site") {
-            return TPoiClassification{EPoiKind::Other, tourism};
-        }
-        if (historic == "monument" || historic == "memorial" || historic == "ruins" ||
-            historic == "monastery" || historic == "archaeological_site") {
-            return TPoiClassification{EPoiKind::Other, historic};
-        }
-        if (leisure == "garden") {
-            return TPoiClassification{EPoiKind::Other, "garden"};
-        }
-        return std::nullopt;
-    }
-
-    std::string DerivePoiLink(const nlohmann::json& tags) {
-        // Prefer an explicit website, then Wikipedia, then Wikidata.
-        const std::string website = Tag(tags, "website");
-        if (!website.empty()) {
-            return website;
-        }
-        const std::string url = Tag(tags, "url");
-        if (!url.empty()) {
-            return url;
-        }
-        const std::string wikipedia = WikipediaUrlFromTag(Tag(tags, "wikipedia"));
-        if (!wikipedia.empty()) {
-            return wikipedia;
-        }
-        const std::string wikidata = Tag(tags, "wikidata");
-        if (!wikidata.empty()) {
-            return "https://www.wikidata.org/wiki/" + wikidata;
-        }
-        return "";
-    }
+    // ClassifyPoiNode / DerivePoiLink now live in poi_factory.cpp (they back the POI
+    // factory); their declarations stay in osm_parser.h.
 
     std::optional<std::string> ClassifyAmenityNode(const nlohmann::json& tags) {
         const std::string amenity = Tag(tags, "amenity");
@@ -314,8 +155,8 @@ namespace NMoses {
                     continue;
                 }
                 const TGeoPoint loc{el.at("lat").get<double>(), el.at("lon").get<double>()};
-                if (auto cls = ClassifyPoiNode(tags)) {
-                    Pois.push_back(BuildPoi(loc, tags, *cls));
+                if (auto poi = CreatePoi(loc, tags)) {
+                    Pois.push_back(std::move(poi));
                 }
                 // A node can be both a scored POI and an amenity (e.g. a fountain).
                 if (auto amenity = ClassifyAmenityNode(tags)) {
@@ -324,6 +165,7 @@ namespace NMoses {
                     a.Kind = EPoiKind::Other;  // amenities are display-only, not scored
                     a.Subtype = *amenity;
                     a.Name = Tag(tags, "name");
+                    a.Description = Tag(tags, "description");
                     Amenities.push_back(std::move(a));
                 }
                 continue;
@@ -375,8 +217,8 @@ namespace NMoses {
                 continue;
             }
             const TGeoPoint centroid = Centroid(geom);
-            if (auto cls = ClassifyPoiNode(tags)) {
-                Pois.push_back(BuildPoi(centroid, tags, *cls));
+            if (auto poi = CreatePoi(centroid, tags)) {
+                Pois.push_back(std::move(poi));
             }
             if (auto amenity = ClassifyAmenityNode(tags)) {
                 TPoi a;
@@ -384,25 +226,43 @@ namespace NMoses {
                 a.Kind = EPoiKind::Other;
                 a.Subtype = *amenity;
                 a.Name = Tag(tags, "name");
+                a.Description = Tag(tags, "description");
                 Amenities.push_back(std::move(a));
             }
         }
     }
 
-    TGraph TOsmParser::Build(double castleAccessRadiusM, int castleMinNearby) const {
+    TGraph TOsmParser::Build(double castleAccessRadiusM, int castleMinCategories,
+                             int castleMinCategoriesWithToilets, int castleMinPoints) const {
         // Index water vertices for fast proximity queries (~55 m cells).
-        TPointGrid waterGrid(0.0005);
+        TProximityGrid waterGrid(0.0005);
         for (const TGeoPoint& p : WaterVertices) {
             waterGrid.Add(p);
         }
 
-        // Index every marked point (POIs + amenities) to judge castle accessibility.
-        TPointGrid markedGrid(0.003);
-        for (const TPoi& poi : Pois) {
-            markedGrid.Add(poi.Location);
+        // Every marked point (POIs + amenities) with its coarse category, used to
+        // gauge a castle's surroundings. De-duplicated by (category, location) so a
+        // fountain mapped as both a POI and an amenity isn't double-counted.
+        struct TMarked {
+            TGeoPoint Loc;
+            std::string_view Cat;
+        };
+        std::vector<TMarked> marked;
+        std::unordered_set<std::string> seenMarked;
+        auto addMarked = [&](const TPoi& p) {
+            const std::string_view cat = PoiCategory(p);
+            std::string key = std::string(cat) + "|" +
+                              std::to_string(std::llround(p.Location.Lat * 1e6)) + "|" +
+                              std::to_string(std::llround(p.Location.Lon * 1e6));
+            if (seenMarked.insert(std::move(key)).second) {
+                marked.push_back({p.Location, cat});
+            }
+        };
+        for (const auto& poi : Pois) {
+            addMarked(poi->Data());
         }
         for (const TPoi& amenity : Amenities) {
-            markedGrid.Add(amenity.Location);
+            addMarked(amenity);
         }
 
         TGraphBuilder builder;
@@ -415,18 +275,20 @@ namespace NMoses {
 
                 TWayAttributes attrs;
                 attrs.AlongWater = !WaterVertices.empty() && waterGrid.AnyWithin(mid, WATER_PROXIMITY_M);
+                // Forest and park are mutually exclusive for scoring (each worth the
+                // same): a forest takes precedence over a plain park.
+                bool inForest = false, inPark = false;
                 for (const TPolygon& park : ParkRings) {
                     if (park.Bounds.Contains(mid) && PointInRing(mid, park.Ring)) {
-                        attrs.InPark = true;
                         if (park.IsForest) {
-                            attrs.InForest = true;
+                            inForest = true;
+                            break;  // forest is the strongest signal — done
                         }
-                        // Keep scanning only until we know both facts.
-                        if (attrs.InForest) {
-                            break;
-                        }
+                        inPark = true;
                     }
                 }
+                attrs.InForest = inForest;
+                attrs.InPark = inPark && !inForest;
 
                 const uint32_t na = builder.AddNode(a);
                 const uint32_t nb = builder.AddNode(b);
@@ -434,20 +296,40 @@ namespace NMoses {
             }
         }
 
-        for (const TPoi& poi : Pois) {
-            if (poi.Kind == EPoiKind::Castle) {
-                // CountWithin includes the castle itself, so require minNearby + 1.
-                const int nearby = markedGrid.CountWithin(poi.Location, castleAccessRadiusM);
-                if (nearby < castleMinNearby + 1) {
-                    continue;  // looks private / inaccessible — skip it
+        for (const auto& poi : Pois) {
+            TPoi data = poi->Data();
+            if (data.Kind == EPoiKind::Castle) {
+                // Measure the surroundings: distinct categories, total points, toilets.
+                std::unordered_set<std::string_view> cats;
+                int points = 0;
+                bool hasToilets = false;
+                for (const TMarked& m : marked) {
+                    if (HaversineMeters(data.Location, m.Loc) <= castleAccessRadiusM) {
+                        cats.insert(m.Cat);
+                        ++points;
+                        if (m.Cat == "toilets") {
+                            hasToilets = true;
+                        }
+                    }
+                }
+                data.NearbyCategories = static_cast<int>(cats.size());
+                data.NearbyPoints = points;
+                // Keep it only if it looks visitable: documents visitor access, OR its
+                // surroundings are varied / busy enough.
+                const bool keep =
+                    poi->HasVisitorAccess() || data.NearbyCategories >= castleMinCategories ||
+                    (data.NearbyCategories >= castleMinCategoriesWithToilets && hasToilets) ||
+                    data.NearbyPoints >= castleMinPoints;
+                if (!keep) {
+                    continue;  // looks private / isolated — don't make solvers chase it
                 }
             }
-            builder.AddPoi(poi);
+            builder.AddPoi(data);
         }
         for (const TPoi& amenity : Amenities) {
             builder.AddAmenity(amenity);
         }
 
-        return builder.Build();
+        return builder.Build(0.002, PruneDeadEnds);
     }
 } // namespace NMoses

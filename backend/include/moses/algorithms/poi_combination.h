@@ -3,11 +3,20 @@
 #include "moses/algorithms/path_finder.h"
 
 namespace NMoses {
+    // How the solver enumerates candidate routes over the chosen stops. Both explore
+    // the SAME set of orderings (so results match) — they differ only in efficiency.
+    // Swap this to roll back the search strategy without touching anything else.
+    enum class ESearchPolicy {
+        PrefixDfs,    // recursive DFS: a shared prefix's route is built once (default)
+        Combination,  // every subset x every ordering, each built from scratch (fallback)
+    };
+
     // Tunables for solver 2.
     struct TPoiCombinationParams {
         size_t MaxCandidatePois = 10;  // most POIs considered as possible stops
         size_t MaxStops = 4;           // most POIs visited within one route
         uint64_t BudgetCheckEvery = 64;
+        ESearchPolicy Policy = ESearchPolicy::PrefixDfs;
     };
 
     // Solver 2: choose WHICH points of interest to visit (and in what order) first,

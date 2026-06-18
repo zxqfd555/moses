@@ -121,7 +121,10 @@ namespace NMoses {
 
         size_t NodeCount() const { return Locations.size(); }
 
-        TGraph Build(double gridCellDeg = 0.002) const;
+        // `pruneDeadEnds` strips no-POI dead-end tails (see PruneNoPoiDeadEnds). Off by
+        // default so small test fixtures (often POI-less trees) are left intact; the
+        // production graph build turns it on.
+        TGraph Build(double gridCellDeg = 0.002, bool pruneDeadEnds = false) const;
 
     private:
         std::vector<TGeoPoint> Locations;

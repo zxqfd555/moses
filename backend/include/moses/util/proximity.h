@@ -41,6 +41,31 @@ namespace NMoses {
             return false;
         }
 
+        // How many stored points lie within `meters` of p. Like AnyWithin, but counts
+        // every match instead of stopping at the first (used to judge how "built-up"
+        // a spot is — e.g. the legacy castle-accessibility heuristic).
+        int CountWithin(const TGeoPoint& p, double meters) const {
+            const int32_t cx = Cell(p.Lon);
+            const int32_t cy = Cell(p.Lat);
+            const int32_t reach =
+                static_cast<int32_t>(meters / (CellDeg * (M_PI / 180.0) * 6371000.0)) + 1;
+            int count = 0;
+            for (int32_t dy = -reach; dy <= reach; ++dy) {
+                for (int32_t dx = -reach; dx <= reach; ++dx) {
+                    auto it = Cells.find(PackKey(cx + dx, cy + dy));
+                    if (it == Cells.end()) {
+                        continue;
+                    }
+                    for (const TGeoPoint& q : it->second) {
+                        if (HaversineMeters(p, q) <= meters) {
+                            ++count;
+                        }
+                    }
+                }
+            }
+            return count;
+        }
+
         bool Empty() const { return Cells.empty(); }
 
     private:

@@ -404,6 +404,33 @@ button.primary:disabled {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 
+/* Photo + badge inside a POI popup (the hint hidden behind the emoji). */
+.poi-photo {
+  display: block;
+  width: 200px;
+  max-width: 100%;
+  height: 120px;
+  object-fit: cover;
+  border-radius: 6px;
+  margin: 0 0 6px;
+}
+.poi-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  font-size: 0.75rem;
+  border-radius: 999px;
+  background: #eef5ee;
+  color: var(--green-dark);
+  vertical-align: middle;
+}
+.poi-desc {
+  margin: 6px 0 0;
+  max-width: 240px;
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
 /* -------------------------- Full route page ------------------------------- */
 .route-page {
   height: 100%;
@@ -511,6 +538,11 @@ button.secondary:hover {
   padding: 2px 0;
 }
 .modal-regions .muted {
+  color: var(--muted);
+}
+.modal-hint {
+  margin: -4px 0 16px;
+  font-size: 0.85rem;
   color: var(--muted);
 }
 .modal-actions {

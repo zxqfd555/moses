@@ -9,12 +9,16 @@
 
   // Per-meter weights. These ADD UP when several apply to the same meter
   // (e.g. a forest path running along a river earns "path" + "alongWater").
+  // The solver's A* uses these as "speeds" (edge cost = length / score), so a higher
+  // score is a faster, preferred way. park and forest are mutually exclusive (a forest
+  // is not also a park) and worth the same.
   "perMeter": {
     "majorHighway": 1,   // 1 point / meter on a big through-road
     "minorRoad": 3,      // 3 points / meter on a small road where cars may drive
-    "path": 6,           // 6 points / meter on a car-free trail (e.g. forest path)
+    "path": 5,           // 5 points / meter on a car-free trail
     "alongWater": 1,     // +1 point / meter when walking along a water-body shore
-    "park": 1            // +1 point / meter when walking through a park
+    "park": 2,           // +2 point / meter when walking through a park
+    "forest": 2          // +2 point / meter when walking through forest/wood
   },
 
   // Walking the same ground twice earns nothing for those meters. Any segment
@@ -23,24 +27,45 @@
   "rewalkRadiusMeters": 10,
   "rewalkScoreMultiplier": 0,
 
+  // While the solver routes a trip, an edge it already walked earlier on the SAME
+  // route costs this many times more to use again. Steers the way back onto fresh
+  // ground (no boring out-and-back) without forbidding re-use of a sole connection.
+  "revisitEdgePenalty": 10,
+
   // One-off bonuses for points of interest the route passes near.
   "poi": {
     "belvedere": 500,           // a marked viewpoint / belvedere
-    "castle": 1000,             // a castle (see castleAccessibility below)
+    "castle": 1000,             // a castle/manor base (plus surroundings, see below)
     "touristAttraction": 600,   // a tourism attraction
     "drinkingWater": 150,       // drinking-water fountain or spring
     "beach": 1000,              // a beach
-    "church": 300,              // a church / place of worship
+    "church": 650,              // a church / place of worship
     "other": 500                // FLAGGED: default for anything else interesting.
                                 // Calibrate this by hand once we see real data.
   },
 
+  // A castle/manor earns extra for its surroundings (within castleAccessRadius,
+  // computed at build time): this much per DISTINCT nearby category and per nearby
+  // point. So a castle in a rich, visitable cluster outscores an isolated one.
+  "castleCategoryBonus": 50,
+  "castlePointBonus": 10,
+
   // A POI with a real Wikipedia article (OSM `wikipedia` tag — NOT wikidata or a
-  // website) is a noteworthy place: add this on top of its kind bonus. Churches
-  // are special-cased — a church on Wikipedia is worth churchWikipediaBonus
-  // outright (not church + wikipediaBonus).
-  "wikipediaBonus": 700,
-  "churchWikipediaBonus": 900,
+  // website) is a noteworthy place: add this on top of its base bonus.
+  "wikipediaBonus": 150,
+
+  // Added on top of the base bonus for any POI that…
+  "photoBonus": 50,      // …has a photo (OSM image / wikimedia_commons) we can show
+  "heritageBonus": 150,  // …is a listed heritage monument (OSM `heritage` tag)
+
+  // Per-OSM-subtype bonus overrides. When a POI's subtype matches a key here, this
+  // value REPLACES the generic kind bonus. Lets us value specific things precisely
+  // without inventing new kinds (artwork & memorial are both kind "other").
+  // Churches keep their own bonus above (300 / 900 on Wikipedia).
+  "poiSubtype": {
+    "artwork": 200,
+    "memorial": 200
+  },
 
   // The Wikipedia treatment (the bonus above AND the clickable Wikipedia link in
   // the route card) applies ONLY to these POI kinds. A kind left out earns no
@@ -64,6 +89,13 @@
   // How close (meters) the route polyline must pass to a POI to "visit" it (for
   // SCORING — what earns the bonus and decides which route wins).
   "poiVisitRadiusMeters": 60,
+
+  // Solver candidate diversification (meters). After picking the highest-bonus POIs
+  // as possible stops, the solver adds up to that many MORE chosen for spatial
+  // spread: it keeps a POI only if it is at least this far from every candidate
+  // already picked. Stops route enumeration from clustering in one rich area, so
+  // distinct routes can head to different parts of the map.
+  "solverCandidateSpreadMeters": 2000,
 
   // How close (meters) the FINISHED route must pass a POI to show its icon on the
   // map. Display only — doesn't affect scoring. A bit above the scoring radius so we

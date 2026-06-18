@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -8,6 +9,7 @@
 #include "moses/formats/poi.h"
 #include "moses/formats/way.h"
 #include "moses/graph/graph.h"
+#include "moses/graph/poi_factory.h"
 #include "moses/util/geo.h"
 
 namespace NMoses {
@@ -46,12 +48,16 @@ namespace NMoses {
 
         // Bake the accumulated data into an immutable graph.
         //
-        // Castles are kept only if at least `castleMinNearby` OTHER marked points
-        // (POIs or amenities) lie within `castleAccessRadiusM`. The idea: a truly
-        // private château out in the fields has nothing mapped around it, whereas a
-        // visitable one sits in a town or has its grounds dotted with mapped
-        // features. Inaccessible castles are dropped so solvers don't chase them.
-        TGraph Build(double castleAccessRadiusM = 350.0, int castleMinNearby = 3) const;
+        // Castles/manors are kept only if they look visitable. Within
+        // `castleAccessRadiusM` the builder measures their surroundings (distinct
+        // point categories, total points, whether there are toilets) and keeps a
+        // castle if it documents visitor access (opening hours / fee) OR has at least
+        // `castleMinCategories` categories OR `castleMinCategoriesWithToilets`
+        // categories plus toilets OR `castleMinPoints` points. It also stamps the
+        // category/point counts onto each kept castle for the diversity bonus. Every
+        // other POI kind is kept unconditionally.
+        TGraph Build(double castleAccessRadiusM = 350.0, int castleMinCategories = 5,
+                     int castleMinCategoriesWithToilets = 3, int castleMinPoints = 15) const;
 
         // Exposed for testing / introspection.
         size_t HighwayCount() const { return Highways.size(); }
@@ -59,6 +65,10 @@ namespace NMoses {
         size_t ParkRingCount() const { return ParkRings.size(); }
         size_t PoiCount() const { return Pois.size(); }
         size_t AmenityCount() const { return Amenities.size(); }
+
+        // Strip no-POI dead-end tails when baking the graph (production turns this on;
+        // off by default so unit-test fixtures are untouched).
+        bool PruneDeadEnds = false;
 
     private:
         struct THighway {
@@ -74,7 +84,7 @@ namespace NMoses {
         std::vector<THighway> Highways;
         std::vector<TGeoPoint> WaterVertices;
         std::vector<TPolygon> ParkRings;
-        std::vector<TPoi> Pois;
+        std::vector<std::unique_ptr<IPoi>> Pois;
         std::vector<TPoi> Amenities;
     };
 } // namespace NMoses

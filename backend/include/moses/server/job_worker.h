@@ -47,6 +47,7 @@ namespace NMoses {
             double RegionMarginMeters = 500.0;   // padding around the search region
             size_t MaxRoutes = 20;               // hard ceiling on routes returned
             double MaxSolveSecondsCap = 60.0;    // hard ceiling on solver time
+            bool PruneDeadEnds = true;           // strip no-POI dead-end tails from the graph
             unsigned ThreadCount = 2;
             TOverpassRetryPolicy OverpassRetry{};  // rate-limit handling
         };

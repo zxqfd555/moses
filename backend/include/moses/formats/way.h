@@ -17,8 +17,10 @@ namespace NMoses {
     // along a river is Path + AlongWater) and their per-meter bonuses stack.
     struct TWayAttributes {
         bool AlongWater = false;  // runs along a water-body shore / riverside
-        bool InPark = false;      // passes through a park (or forest — for scoring)
-        bool InForest = false;    // passes specifically through forest/wood (for stats)
+        // Park and forest are mutually exclusive (forest wins). Each carries its own
+        // equal per-meter bonus; InForest also drives the "% forest" route stat.
+        bool InPark = false;      // through a park (and NOT a forest)
+        bool InForest = false;    // through forest / wood
 
         bool operator==(const TWayAttributes& other) const = default;
     };

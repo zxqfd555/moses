@@ -191,13 +191,26 @@ export default function Home() {
       {downloadInfo && (
         <div className="modal-backdrop" onClick={cancelDownload}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Download map for this area?</h3>
+            <h3>
+              Download{" "}
+              {downloadInfo.regions.length > 1 ? "maps" : "map"} for this route?
+            </h3>
             <p>
-              This is the first search here, so we need to download the map once
+              Your search area reaches into{" "}
+              {downloadInfo.regions.length > 1 ? (
+                <>
+                  <strong>{downloadInfo.regions.length} map regions</strong>
+                </>
+              ) : (
+                "a map region"
+              )}{" "}
+              we don't have offline yet
               {downloadInfo.approxSizeMb > 0 && (
-                <> (about <strong>{downloadInfo.approxSizeMb} MB</strong>)</>
+                <> (about <strong>{downloadInfo.approxSizeMb} MB</strong> total)</>
               )}
-              . It's cached afterwards, so future searches here are instant.
+              . We only fetch what's missing — maps you've already downloaded are
+              reused, never fetched again. Each is a one-time download, cached for
+              instant searches afterwards.
             </p>
             {downloadInfo.regions.length > 0 && (
               <ul className="modal-regions">
@@ -208,6 +221,13 @@ export default function Home() {
                   </li>
                 ))}
               </ul>
+            )}
+            {downloadInfo.regions.length > 1 && (
+              <p className="modal-hint">
+                Border areas like this span several map regions — that's why more
+                than one can be needed. A shorter route may stay within the maps you
+                already have.
+              </p>
             )}
             <div className="modal-actions">
               <button className="secondary" onClick={cancelDownload}>

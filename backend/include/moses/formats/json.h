@@ -29,6 +29,9 @@ namespace NMoses {
         if (!poi.Subtype.empty()) {
             j["subtype"] = poi.Subtype;
         }
+        if (!poi.Description.empty()) {
+            j["description"] = poi.Description;
+        }
         if (!poi.Link.empty()) {
             j["link"] = poi.Link;
         }
@@ -37,6 +40,12 @@ namespace NMoses {
         }
         if (poi.OnWikipedia) {
             j["onWikipedia"] = true;
+        }
+        if (!poi.PhotoUrl.empty()) {
+            j["photoUrl"] = poi.PhotoUrl;
+        }
+        if (poi.IsHeritage) {
+            j["isHeritage"] = true;
         }
         if (poi.OverrideBonus.has_value()) {
             j["bonus"] = *poi.OverrideBonus;
@@ -48,9 +57,12 @@ namespace NMoses {
         poi.Kind = PoiKindFromName(j.value("kind", "other"));
         poi.Name = j.value("name", "");
         poi.Subtype = j.value("subtype", "");
+        poi.Description = j.value("description", "");
         poi.Link = j.value("link", "");
         poi.WikipediaUrl = j.value("wikipediaUrl", "");
         poi.OnWikipedia = j.value("onWikipedia", false);
+        poi.PhotoUrl = j.value("photoUrl", "");
+        poi.IsHeritage = j.value("isHeritage", false);
         if (j.contains("bonus") && !j.at("bonus").is_null()) {
             poi.OverrideBonus = j.at("bonus").get<double>();
         }
@@ -64,6 +76,7 @@ namespace NMoses {
             {"elevationGainMeters", route.ElevationGainMeters},
             {"elevationLossMeters", route.ElevationLossMeters},
             {"score", route.Score},
+            {"foundAtMs", route.FoundAtMs},
             {"pois", route.VisitedPois},
             {"amenities", route.Amenities},
         };
@@ -76,6 +89,7 @@ namespace NMoses {
         route.ElevationGainMeters = j.value("elevationGainMeters", 0.0);
         route.ElevationLossMeters = j.value("elevationLossMeters", 0.0);
         route.Score = j.value("score", 0.0);
+        route.FoundAtMs = j.value("foundAtMs", static_cast<int64_t>(0));
         if (j.contains("pois")) {
             route.VisitedPois = j.at("pois").get<std::vector<TPoi>>();
         }

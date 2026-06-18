@@ -6,16 +6,21 @@
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
 // libosmium (header-only, fetched at configure time). PBF reading uses zlib +
 // protozero, both provided by Conan.
+#include <osmium/area/assembler.hpp>
+#include <osmium/area/multipolygon_manager.hpp>
 #include <osmium/handler.hpp>
 #include <osmium/handler/node_locations_for_ways.hpp>
 #include <osmium/index/map/flex_mem.hpp>
 #include <osmium/io/pbf_input.hpp>
+#include <osmium/relations/relations_manager.hpp>
+#include <osmium/tags/tags_filter.hpp>
 #include <osmium/visitor.hpp>
 
 #include "moses/graph/regions.h"
@@ -24,7 +29,8 @@ namespace NMoses {
     namespace {
         // Per-tile cache version. Bump when TileFromPbf changes what it extracts;
         // re-tiling is local and cheap, so NO re-download is ever needed.
-        constexpr int PBF_TILE_VERSION = 1;
+        // v2: also extracts forest/park multipolygon RELATIONS (not just closed ways).
+        constexpr int PBF_TILE_VERSION = 2;
 
         int64_t TileKey(const TTile& tile) {
             return (static_cast<int64_t>(tile.X) << 32) ^ static_cast<uint32_t>(tile.Y);
@@ -52,6 +58,32 @@ namespace NMoses {
                 j[tag.key()] = tag.value();
             }
             return j;
+        }
+
+        // Emit one Overpass-shaped "way" (full geometry, once) into the tile that owns
+        // its first vertex. Shared by raw ways and by assembled multipolygon rings, so
+        // both reach the parser the same way. No-op if no vertex lands in a needed tile.
+        void EmitWay(std::unordered_map<int64_t, nlohmann::json>& buckets,
+                     const std::unordered_set<int64_t>& needed, double tileSize,
+                     const nlohmann::json& tags, const std::vector<TGeoPoint>& geom) {
+            nlohmann::json geometry = nlohmann::json::array();
+            int64_t ownerKey = 0;
+            bool haveOwner = false;
+            for (const TGeoPoint& p : geom) {
+                geometry.push_back({{"lat", p.Lat}, {"lon", p.Lon}});
+                if (!haveOwner) {
+                    const int64_t key = TileKey(TileOf(p, tileSize));
+                    if (needed.count(key) != 0) {
+                        ownerKey = key;
+                        haveOwner = true;
+                    }
+                }
+            }
+            if (!haveOwner || geometry.empty()) {
+                return;
+            }
+            buckets[ownerKey].push_back(
+                {{"type", "way"}, {"tags", tags}, {"geometry", std::move(geometry)}});
         }
     } // namespace
 
@@ -171,32 +203,16 @@ namespace NMoses {
                 if (!RelevantWay(w.tags())) {
                     return;
                 }
-                nlohmann::json geometry = nlohmann::json::array();
-                int64_t ownerKey = 0;
-                bool haveOwner = false;
+                // Owning tile = first node in a needed tile (set inside EmitWay); the
+                // whole geometry is emitted once and reconstructed when all tiles load.
+                std::vector<TGeoPoint> geom;
+                geom.reserve(w.nodes().size());
                 for (const auto& nodeRef : w.nodes()) {
-                    if (!nodeRef.location().valid()) {
-                        continue;
-                    }
-                    const TGeoPoint p{nodeRef.location().lat(), nodeRef.location().lon()};
-                    geometry.push_back({{"lat", p.Lat}, {"lon", p.Lon}});
-                    if (!haveOwner) {
-                        // Owning tile = first node that falls in a needed tile. Since
-                        // the whole way (full geometry) is emitted once, loading all
-                        // needed tiles together reconstructs it without duplicates.
-                        const int64_t key = TileKey(TileOf(p, TileSize));
-                        if (Needed->count(key)) {
-                            ownerKey = key;
-                            haveOwner = true;
-                        }
+                    if (nodeRef.location().valid()) {
+                        geom.push_back({nodeRef.location().lat(), nodeRef.location().lon()});
                     }
                 }
-                if (!haveOwner || geometry.size() < 1) {
-                    return;
-                }
-                nlohmann::json el{{"type", "way"}, {"tags", TagsToJson(w.tags())},
-                                  {"geometry", std::move(geometry)}};
-                (*Buckets)[ownerKey].push_back(std::move(el));
+                EmitWay(*Buckets, *Needed, TileSize, TagsToJson(w.tags()), geom);
             }
         };
 
@@ -208,12 +224,52 @@ namespace NMoses {
         try {
             using TIndex =
                 osmium::index::map::FlexMem<osmium::unsigned_object_id_type, osmium::Location>;
+
+            // --- Pass 1: collect forest/park multipolygon RELATIONS. Big woods/parks
+            // (with clearings) are mapped as relations, not closed ways; we assemble
+            // them so paths inside them get the forest/park bonus too. This COMPLEMENTS
+            // the raw-way handling below — way polygons still flow through THandler. ---
+            osmium::TagsFilter areaFilter{false};
+            areaFilter.add_rule(true, "landuse", "forest");
+            areaFilter.add_rule(true, "natural", "wood");
+            areaFilter.add_rule(true, "leisure", "park");
+            areaFilter.add_rule(true, "leisure", "nature_reserve");
+            areaFilter.add_rule(true, "leisure", "garden");
+            areaFilter.add_rule(true, "landuse", "recreation_ground");
+            areaFilter.add_rule(true, "landuse", "meadow");
+            const osmium::area::Assembler::config_type assemblerConfig;
+            osmium::area::MultipolygonManager<osmium::area::Assembler> mpManager{assemblerConfig,
+                                                                                 areaFilter};
+            osmium::relations::read_relations(osmium::io::File{pbfPath}, mpManager);
+
+            // --- Pass 2: nodes + ways. Location handler fills coordinates; `handler`
+            // emits node/way elements; the manager assembles the collected relations
+            // and we emit each assembled multipolygon's outer rings as synthetic
+            // forest/park "ways" into the same tile buckets. ---
             TIndex index;
             osmium::handler::NodeLocationsForWays<TIndex> locationHandler{index};
             locationHandler.ignore_errors();  // tolerate ways referencing nodes outside the extract
 
             osmium::io::Reader reader{pbfPath, osmium::osm_entity_bits::node | osmium::osm_entity_bits::way};
-            osmium::apply(reader, locationHandler, handler);
+            osmium::apply(
+                reader, locationHandler, handler,
+                mpManager.handler([&](osmium::memory::Buffer&& areaBuffer) {
+                    for (const osmium::Area& area : areaBuffer.select<osmium::Area>()) {
+                        if (area.from_way()) {
+                            continue;  // closed-way areas already handled by THandler::way
+                        }
+                        const nlohmann::json tags = TagsToJson(area.tags());
+                        for (const auto& ring : area.outer_rings()) {
+                            std::vector<TGeoPoint> geom;
+                            for (const auto& nr : ring) {
+                                if (nr.location().valid()) {
+                                    geom.push_back({nr.location().lat(), nr.location().lon()});
+                                }
+                            }
+                            EmitWay(buckets, neededSet, tileSize, tags, geom);
+                        }
+                    }
+                }));
             reader.close();
         } catch (const std::exception& e) {
             spdlog::error("pbf: failed to read {}: {}", pbfPath, e.what());
