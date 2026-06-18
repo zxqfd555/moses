@@ -6,6 +6,7 @@
 
 #include "moses/graph/astar.h"
 #include "moses/graph/dijkstra.h"
+#include "moses/util/stage_profile.h"
 
 namespace NMoses {
     namespace {
@@ -121,7 +122,7 @@ namespace NMoses {
             if (edges[k].To != toLocal) {
                 continue;
             }
-            const double c = used.count(edges[k].Key) != 0 ? edges[k].CostAgain : edges[k].CostFirst;
+            const double c = used.Has(edges[k].ChainId) ? edges[k].CostAgain : edges[k].CostFirst;
             if (c < bestCost) {
                 bestCost = c;
                 best = k;
@@ -153,7 +154,7 @@ namespace NMoses {
             for (size_t k = 1; k < sub.size(); ++k) {
                 leg.FullNodes.push_back(sub[k]);
             }
-            leg.ChainKeys.push_back(e.Key);
+            leg.ChainIds.push_back(e.ChainId);
         }
         return leg;
     }
@@ -163,16 +164,18 @@ namespace NMoses {
     }
 
     bool TLegRouter::Retraces(const TLeg& leg, const TUsedChains& used) {
-        return std::any_of(leg.ChainKeys.begin(), leg.ChainKeys.end(),
-                           [&](uint64_t k) { return used.count(k) != 0; });
+        return std::any_of(leg.ChainIds.begin(), leg.ChainIds.end(),
+                           [&](uint32_t id) { return used.Has(id); });
     }
 
     TLeg TLegRouter::Route(uint32_t fromLocal, uint32_t toLocal, const TUsedChains& used) {
+        TScopedStageTimer legTimer(StageProfile().LegRouteNs);
         const TLeg& freeLeg = FreeLeg(fromLocal, toLocal);
         if (!freeLeg.Found || !Retraces(freeLeg, used)) {
             return freeLeg;  // free path is the optimum here (no penalty bites)
         }
         ++AStarCalls_;
+        TScopedStageTimer aStarTimer(StageProfile().AStarNs);
         return PenalisedLeg(fromLocal, toLocal, used);
     }
 
@@ -184,19 +187,25 @@ namespace NMoses {
     TLeg TLegRouter::PenalisedLeg(uint32_t fromLocal, uint32_t toLocal, const TUsedChains& used) {
         const std::vector<double>& hToTarget = DistTo_[AnchorIx_.at(toLocal)];
         const auto edgeCost = [&](uint32_t, const TContractedEdge& e) {
-            return used.count(e.Key) != 0 ? e.CostAgain : e.CostFirst;
+            return used.Has(e.ChainId) ? e.CostAgain : e.CostFirst;
         };
         const auto heuristic = [&](uint32_t node) {
             const double h = hToTarget[node];
             return h == kInf ? 0.0 : h;  // off-frontier -> Dijkstra fallback
         };
-        const TPathResult r =
-            AStar(TAStarContext{Cg_, fromLocal, toLocal, edgeCost, heuristic, AStarScratch_});
+        TPathResult r;
+        {
+            TScopedStageTimer t(StageProfile().AStarSearchNs);
+            r = AStar(TAStarContext{Cg_, fromLocal, toLocal, edgeCost, heuristic, AStarScratch_});
+        }
+        StageProfile().AStarExpansions += r.Expansions;
+        StageProfile().AStarRelaxations += r.Relaxations;
 
         TLeg leg;
         if (!r.Found) {
             return leg;
         }
+        TScopedStageTimer reconTimer(StageProfile().AStarReconNs);
         leg.Found = true;
         leg.FullNodes.push_back(Cg_.Full(r.Nodes.front()));
         for (size_t i = 0; i + 1 < r.Nodes.size(); ++i) {
@@ -207,7 +216,7 @@ namespace NMoses {
             for (size_t k = 1; k < sub.size(); ++k) {
                 leg.FullNodes.push_back(sub[k]);
             }
-            leg.ChainKeys.push_back(e.Key);
+            leg.ChainIds.push_back(e.ChainId);
         }
         return leg;
     }

@@ -17,7 +17,9 @@ namespace NMoses {
     struct TContractedEdge {
         uint32_t To = 0;            // LOCAL index of the destination kept node
         float LengthMeters = 0.0f;  // total physical length of the chain
-        uint64_t Key = 0;           // canonical id of the undirected chain (revisit penalty)
+        uint64_t Key = 0;           // canonical id of the undirected chain (build-time dedup)
+        uint32_t ChainId = 0;       // DENSE id of the undirected chain [0, ChainCount) — both
+                                    // directed edges of a chain share it; used-set membership
         uint32_t SubStart = 0;      // offset into SubNodePool
         uint32_t SubLen = 0;        // node count in the chain (incl. both endpoints)
         double CostFirst = 0.0;     // attractiveness cost, first traversal (per search)
@@ -66,6 +68,9 @@ namespace NMoses {
 
         size_t FullNodeCount() const { return FullToLocal.size(); }
         size_t EdgeCount() const { return Edges.size(); }
+        // Number of distinct undirected chains (= max ChainId + 1). The used-chains set is
+        // a dense flag array of this size.
+        uint32_t ChainCount() const { return NumChains; }
 
     private:
         std::vector<uint32_t> KeepNodes;     // local -> full id
@@ -74,5 +79,6 @@ namespace NMoses {
         std::vector<uint32_t> EdgeOffsets;   // CSR row pointers, size NodeCount()+1
         std::vector<TContractedEdge> Edges;  // CSR edges
         std::vector<uint32_t> SubNodePool;   // flat sub-paths (full node ids)
+        uint32_t NumChains = 0;              // distinct undirected chains (dense ChainId range)
     };
 } // namespace NMoses

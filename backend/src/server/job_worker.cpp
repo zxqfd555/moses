@@ -386,6 +386,15 @@ namespace NMoses {
         doc["debug"]["contractedEdges"] = search.ContractedEdges;
         doc["debug"]["precomputeMicros"] = search.PrecomputeMicros;
         doc["debug"]["dijkstraMicros"] = search.DijkstraMicros;
+        doc["debug"]["legRouteMicros"] = search.LegRouteMicros;
+        doc["debug"]["aStarMicros"] = search.AStarMicros;
+        doc["debug"]["orderingMicros"] = search.OrderingMicros;
+        doc["debug"]["incScoreMicros"] = search.IncScoreMicros;
+        doc["debug"]["enrichMicros"] = search.EnrichMicros;
+        doc["debug"]["aStarSearchMicros"] = search.AStarSearchMicros;
+        doc["debug"]["aStarReconMicros"] = search.AStarReconMicros;
+        doc["debug"]["aStarExpansions"] = search.AStarExpansions;
+        doc["debug"]["aStarRelaxations"] = search.AStarRelaxations;
         doc["debug"]["solveMs"] = solveMs;
         doc["debug"]["routesReturned"] = routesJson.size();
         doc["debug"]["candidatesFound"] = candidatesFound;

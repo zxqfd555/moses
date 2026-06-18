@@ -8,6 +8,8 @@
 #include <memory>
 #include <numbers>
 #include <string>
+#include <tuple>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -15,6 +17,7 @@
 #include "moses/algorithms/leg_router.h"
 #include "moses/algorithms/scorer.h"
 #include "moses/util/geo.h"
+#include "moses/util/stage_profile.h"
 
 namespace NMoses {
     namespace {
@@ -89,7 +92,9 @@ namespace NMoses {
                 std::vector<uint32_t> seq{StartNode_};
                 seq.insert(seq.end(), orderedStops.begin(), orderedStops.end());
                 seq.push_back(GoalNode_);
-                TUsedChains used;
+                BuildPathUsed_.EnsureSize(Router_.ChainCount());
+                BuildPathUsed_.Clear();  // O(1); reuse the flag array across BuildPath calls
+                TUsedChains& used = BuildPathUsed_;
                 std::vector<uint32_t> path{StartNode_};
                 for (size_t i = 0; i + 1 < seq.size(); ++i) {
                     if (seq[i] == seq[i + 1]) {
@@ -108,7 +113,9 @@ namespace NMoses {
             // the chains it walked as used.
             static void AppendLeg(std::vector<uint32_t>& path, const TLeg& leg, TUsedChains& used) {
                 path.insert(path.end(), leg.FullNodes.begin() + 1, leg.FullNodes.end());
-                used.insert(leg.ChainKeys.begin(), leg.ChainKeys.end());
+                for (uint32_t id : leg.ChainIds) {
+                    used.Insert(id);
+                }
             }
 
             // Score a built path from scratch; if it fits the length window, enrich + record.
@@ -137,7 +144,13 @@ namespace NMoses {
                     scored.LengthMeters > Request_.MaxLengthMeters) {
                     return;
                 }
-                auto [path, finalScored] = Enrich(orderedStops, std::move(fullPath), std::move(scored));
+                std::vector<uint32_t> path;
+                TScoredRoute finalScored;
+                {
+                    TScopedStageTimer enrichTimer(StageProfile().EnrichNs);
+                    std::tie(path, finalScored) =
+                        Enrich(orderedStops, std::move(fullPath), std::move(scored));
+                }
                 Result_.Candidates.push_back(
                     {std::move(path), std::move(finalScored), Budget_.Elapsed().count()});
             }
@@ -233,6 +246,7 @@ namespace NMoses {
             uint32_t GoalNode_;
             TTimeBudget& Budget_;
             TSearchResult& Result_;
+            TUsedChains BuildPathUsed_;  // reused flag array for BuildPath (O(1) Clear per call)
         };
 
         // ---------- Candidate ordering heuristics (EXPERIMENT) ---------------------
@@ -252,6 +266,7 @@ namespace NMoses {
             Density,     // bonus / free-metres detour from current — value per added length
             Sector,      // angular sectors round-robin, bonus within each — directions + value
             AntiCluster, // bonus boosted by angular distance from the prefix's OWN stops (default)
+            CheapFirst,  // free-leg-doesn't-retrace (no A* needed) first, then AntiCluster key
         };
 
         EOrderMode ParseOrderMode(const char* s) {
@@ -261,6 +276,7 @@ namespace NMoses {
             if (v == "rootspread") return EOrderMode::RootSpread;
             if (v == "density") return EOrderMode::Density;
             if (v == "sector") return EOrderMode::Sector;
+            if (v == "cheapfirst") return EOrderMode::CheapFirst;
             return EOrderMode::AntiCluster;  // default (unset/empty/"anticluster"/unknown)
         }
 
@@ -455,16 +471,19 @@ namespace NMoses {
                     Perm_ = SpreadPerm(In_.Stops, In_.StartLoc);
                 } else if (In_.Order == EOrderMode::Sector) {
                     Perm_ = SectorPerm(In_.Stops, In_.StartLoc);
-                } else if (In_.Order == EOrderMode::AntiCluster) {
+                } else if (In_.Order == EOrderMode::AntiCluster ||
+                           In_.Order == EOrderMode::CheapFirst) {
                     Ang_.resize(In_.Stops.size());
                     for (size_t i = 0; i < In_.Stops.size(); ++i) {
                         Ang_[i] = Bearing(In_.StartLoc, In_.Stops[i].Loc);
                     }
                 }
+                Used_.EnsureSize(In_.Router.ChainCount());
             }
 
             void Run() {
                 Path_ = {In_.StartNode};
+                Used_.Clear();  // Gen >= 1 so untouched chains read as "not used"
                 if (In_.IncScorer) {
                     In_.IncScorer->Reset();
                 }
@@ -543,23 +562,68 @@ namespace NMoses {
                         // deeper, it pushes each route to spread its own stops -> diverse
                         // routes for a budget-capped search, without abandoning bonus.
                         std::vector<std::pair<double, size_t>> ord;
-                        for (size_t si = 0; si < In_.Stops.size(); ++si) {
-                            if (UsedStop_[si]) {
-                                continue;
-                            }
-                            double mind = std::numbers::pi;  // empty prefix -> max spread
-                            for (size_t sj = 0; sj < In_.Stops.size(); ++sj) {
-                                if (UsedStop_[sj]) {
-                                    mind = std::min(mind, CircAngDist(Ang_[si], Ang_[sj]));
+                        {
+                            TScopedStageTimer t(StageProfile().OrderingNs);
+                            for (size_t si = 0; si < In_.Stops.size(); ++si) {
+                                if (UsedStop_[si]) {
+                                    continue;
                                 }
+                                double mind = std::numbers::pi;  // empty prefix -> max spread
+                                for (size_t sj = 0; sj < In_.Stops.size(); ++sj) {
+                                    if (UsedStop_[sj]) {
+                                        mind = std::min(mind, CircAngDist(Ang_[si], Ang_[sj]));
+                                    }
+                                }
+                                const double key =
+                                    In_.Stops[si].Bonus * (1.0 + mind / std::numbers::pi);
+                                ord.push_back({key, si});
                             }
-                            const double key =
-                                In_.Stops[si].Bonus * (1.0 + mind / std::numbers::pi);
-                            ord.push_back({key, si});
+                            std::sort(ord.begin(), ord.end(),
+                                      [](const auto& a, const auto& b) { return a.first > b.first; });
                         }
-                        std::sort(ord.begin(), ord.end(),
-                                  [](const auto& a, const auto& b) { return a.first > b.first; });
                         for (const auto& [key, si] : ord) {
+                            Extend(si, lastLocal, partialMeters, depth);
+                        }
+                        return;
+                    }
+                    case EOrderMode::CheapFirst: {
+                        // Try children whose precomputed free leg avoids every already-used
+                        // chain FIRST (Route() returns it with NO penalised A*, the dominant
+                        // cost), tie-broken by the AntiCluster key; the children that would
+                        // need A* come after. NB: on a COMPLETING search this changes only the
+                        // order, not the total A* count (each (prefix,child) leg is routed once
+                        // regardless) — it's aimed at budget-capped queries / earlier winners.
+                        std::vector<std::tuple<int, double, size_t>> ord;  // (needsAStar, -key, si)
+                        {
+                            TScopedStageTimer t(StageProfile().OrderingNs);
+                            for (size_t si = 0; si < In_.Stops.size(); ++si) {
+                                if (UsedStop_[si]) {
+                                    continue;
+                                }
+                                double mind = std::numbers::pi;
+                                for (size_t sj = 0; sj < In_.Stops.size(); ++sj) {
+                                    if (UsedStop_[sj]) {
+                                        mind = std::min(mind, CircAngDist(Ang_[si], Ang_[sj]));
+                                    }
+                                }
+                                const double key =
+                                    In_.Stops[si].Bonus * (1.0 + mind / std::numbers::pi);
+                                const uint32_t sLocal = In_.Router.Local(In_.Stops[si].Node);
+                                const int needsAStar =
+                                    (sLocal != lastLocal &&
+                                     TLegRouter::Retraces(In_.Router.FreeLeg(lastLocal, sLocal), Used_))
+                                        ? 1
+                                        : 0;
+                                ord.push_back({needsAStar, key, si});
+                            }
+                            std::sort(ord.begin(), ord.end(), [](const auto& a, const auto& b) {
+                                if (std::get<0>(a) != std::get<0>(b)) {
+                                    return std::get<0>(a) < std::get<0>(b);  // no-A* group first
+                                }
+                                return std::get<1>(a) > std::get<1>(b);  // then higher AntiCluster key
+                            });
+                        }
+                        for (const auto& [needsAStar, key, si] : ord) {
                             Extend(si, lastLocal, partialMeters, depth);
                         }
                         return;
@@ -574,8 +638,10 @@ namespace NMoses {
                 }
                 if (lastLocal == GoalLocal_) {  // degenerate closing leg (e.g. empty loop)
                     if (In_.IncScorer) {
-                        In_.Recorder.RecordScored(Path_, OrderedStops_,
-                                                  In_.IncScorer->ScoreClose(Path_, {}));
+                        In_.Recorder.RecordScored(Path_, OrderedStops_, [&] {
+                            TScopedStageTimer t(StageProfile().IncScoreNs);
+                            return In_.IncScorer->ScoreClose(Path_, {});
+                        }());
                     } else {
                         In_.Recorder.Record(Path_, OrderedStops_);
                     }
@@ -588,7 +654,10 @@ namespace NMoses {
                 std::vector<uint32_t> full = Path_;
                 full.insert(full.end(), leg.FullNodes.begin() + 1, leg.FullNodes.end());
                 if (In_.IncScorer) {
-                    TScoredRoute scored = In_.IncScorer->ScoreClose(full, leg.FullNodes);
+                    TScoredRoute scored = [&] {
+                        TScopedStageTimer t(StageProfile().IncScoreNs);
+                        return In_.IncScorer->ScoreClose(full, leg.FullNodes);
+                    }();
                     In_.Recorder.RecordScored(std::move(full), OrderedStops_, std::move(scored));
                 } else {
                     In_.Recorder.Record(std::move(full), OrderedStops_);
@@ -604,7 +673,7 @@ namespace NMoses {
                     return;  // this stop (and anything past it) can't close within length
                 }
                 const size_t pathMark = Path_.size();
-                std::vector<uint64_t> added;
+                std::vector<uint32_t> added;
                 bool pushedLeg = false;
                 if (sLocal != lastLocal) {
                     const TLeg leg = In_.Router.Route(lastLocal, sLocal, Used_);
@@ -613,12 +682,13 @@ namespace NMoses {
                     }
                     Path_.insert(Path_.end(), leg.FullNodes.begin() + 1, leg.FullNodes.end());
                     if (In_.IncScorer) {
+                        TScopedStageTimer t(StageProfile().IncScoreNs);
                         In_.IncScorer->PushLeg(leg.FullNodes);
                         pushedLeg = true;
                     }
-                    for (uint64_t key : leg.ChainKeys) {
-                        if (Used_.insert(key).second) {
-                            added.push_back(key);  // newly introduced -> remove on backtrack
+                    for (uint32_t id : leg.ChainIds) {
+                        if (Used_.Insert(id)) {
+                            added.push_back(id);  // newly introduced -> remove on backtrack
                         }
                     }
                 }
@@ -629,10 +699,11 @@ namespace NMoses {
                 UsedStop_[si] = 0;
                 Path_.resize(pathMark);
                 if (pushedLeg) {
+                    TScopedStageTimer t(StageProfile().IncScoreNs);
                     In_.IncScorer->PopLeg();
                 }
-                for (uint64_t key : added) {
-                    Used_.erase(key);
+                for (uint32_t id : added) {
+                    Used_.Erase(id);
                 }
             }
 
@@ -669,6 +740,7 @@ namespace NMoses {
         for (const TStop& s : stops) {
             anchors.push_back(s.Node);
         }
+        StageProfile().Reset();  // per-search stage breakdown (DFS A*/ordering/scoring/enrich)
         const auto precomputeStart = std::chrono::steady_clock::now();
         TLegRouter router(graph, cfg, anchors, cfg.RevisitEdgePenalty);
         result.PrecomputeMicros = static_cast<uint64_t>(
@@ -715,6 +787,16 @@ namespace NMoses {
             TPrefixDfsPolicy(inputs).Run();
         }
         result.AStarCalls = router.AStarCalls();
+        const TStageProfile& prof = StageProfile();
+        result.LegRouteMicros = prof.LegRouteNs / 1000;
+        result.AStarMicros = prof.AStarNs / 1000;
+        result.OrderingMicros = prof.OrderingNs / 1000;
+        result.IncScoreMicros = prof.IncScoreNs / 1000;
+        result.EnrichMicros = prof.EnrichNs / 1000;
+        result.AStarSearchMicros = prof.AStarSearchNs / 1000;
+        result.AStarReconMicros = prof.AStarReconNs / 1000;
+        result.AStarExpansions = prof.AStarExpansions;
+        result.AStarRelaxations = prof.AStarRelaxations;
         return result;
     }
 } // namespace NMoses

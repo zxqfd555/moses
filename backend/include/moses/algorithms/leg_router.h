@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #include "moses/algorithms/scoring_config.h"
@@ -11,16 +10,49 @@
 #include "moses/graph/graph.h"
 
 namespace NMoses {
-    // The chains (by canonical key) a route has already walked. A leg is penalised on
-    // any chain in here, which steers the way back onto fresh ground.
-    using TUsedChains = std::unordered_set<uint64_t>;
+    // The chains a route has already walked, by DENSE ChainId. A leg is penalised on any
+    // chain in here, steering the way back onto fresh ground. Membership is a generation-
+    // stamped flag array: O(1) Has/Insert/Erase (array index, no hashing) AND O(1) Clear
+    // (bump the generation) — it is queried per A* edge relaxation (~120M times on a dense
+    // search), so this replaced an unordered_set<uint64_t> of 64-bit chain keys.
+    class TUsedChains {
+    public:
+        // Size to the contracted graph's chain count. Only (re)allocates+zeroes on growth,
+        // so reuse across searches is cheap; the generation keeps monotonically rising.
+        void EnsureSize(uint32_t numChains) {
+            if (Stamp_.size() < numChains) {
+                Stamp_.assign(numChains, 0);
+                Gen_ = 0;
+            }
+        }
+        void Clear() { ++Gen_; }  // O(1) reset: every prior stamp now reads as absent
+        bool Has(uint32_t chainId) const {
+            return chainId < Stamp_.size() && Stamp_[chainId] == Gen_;
+        }
+        bool Insert(uint32_t chainId) {  // true iff newly added
+            if (Has(chainId)) {
+                return false;
+            }
+            Stamp_[chainId] = Gen_;
+            return true;
+        }
+        void Erase(uint32_t chainId) {
+            if (chainId < Stamp_.size()) {
+                Stamp_[chainId] = 0;  // 0 != Gen_ during use (Gen_ >= 1 after Clear)
+            }
+        }
+
+    private:
+        std::vector<uint64_t> Stamp_;  // chainId -> Gen_ when present (else any other value)
+        uint64_t Gen_ = 0;
+    };
 
     // One routed leg between two anchors, expanded to FULL-graph node ids (for scoring
     // and display) plus the contracted chains it crossed (for the revisit penalty).
     struct TLeg {
         bool Found = false;
         std::vector<uint32_t> FullNodes;  // full node ids, from..to inclusive
-        std::vector<uint64_t> ChainKeys;  // chains traversed on this leg
+        std::vector<uint32_t> ChainIds;   // dense chain ids traversed on this leg
     };
 
     // Routes attractiveness-weighted legs between anchor nodes.
@@ -62,6 +94,7 @@ namespace NMoses {
         uint64_t AStarCalls() const { return AStarCalls_; }
         uint64_t ContractedNodes() const { return Cg_.NodeCount(); }
         uint64_t ContractedEdges() const { return Cg_.EdgeCount(); }
+        uint32_t ChainCount() const { return Cg_.ChainCount(); }  // size for a TUsedChains
         uint64_t DijkstraMicros() const { return DijkstraMicros_; }  // precompute Dijkstra time
 
     private:

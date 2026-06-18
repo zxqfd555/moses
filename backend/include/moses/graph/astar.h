@@ -10,11 +10,18 @@
 #include "moses/graph/indexed_heap.h"  // TIndexedMinHeap
 
 namespace NMoses {
+    // Diagnostic only: count nodes expanded / edges relaxed (a stack inc per edge in the
+    // hot loop). Flip to false for production to drop that overhead; the stage timers still
+    // report A* wall-time either way.
+    inline constexpr bool kCountAStarWork = true;
+
     struct TPathResult {
         bool Found = false;
         std::vector<uint32_t> Nodes;  // start .. goal inclusive
         double Cost = INF_DISTANCE;   // total cost under the supplied cost function
         double LengthMeters = 0.0;    // physical length regardless of cost function
+        uint64_t Expansions = 0;      // diag: nodes popped & expanded
+        uint64_t Relaxations = 0;     // diag: out-edges examined (each does a used-set lookup)
     };
 
     // Reusable A* working memory, so repeated runs on the same graph don't reallocate
@@ -111,7 +118,13 @@ namespace NMoses {
             if (node == ctx.Goal) {
                 break;
             }
+            if constexpr (kCountAStarWork) {
+                ++result.Expansions;
+            }
             for (const auto& edge : ctx.Graph.EdgesOf(node)) {
+                if constexpr (kCountAStarWork) {
+                    ++result.Relaxations;
+                }
                 const double tentative = gScore(node) + ctx.EdgeCost(node, edge);
                 if (tentative < gScore(edge.To)) {
                     s.GScore[edge.To] = tentative;

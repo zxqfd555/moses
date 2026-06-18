@@ -25,6 +25,16 @@ namespace NMoses {
         uint64_t ContractedEdges = 0;             // debug: edges in the contracted A* graph
         uint64_t PrecomputeMicros = 0;            // debug: leg-router build time (contraction + Dijkstra)
         uint64_t DijkstraMicros = 0;              // debug: just the precompute Dijkstra passes
+        // DFS stage breakdown (debug, microseconds):
+        uint64_t LegRouteMicros = 0;              // TLegRouter::Route total (free-leg + A*)
+        uint64_t AStarMicros = 0;                 // just the penalised A* within Route
+        uint64_t OrderingMicros = 0;              // child-ordering heuristic
+        uint64_t IncScoreMicros = 0;              // incremental scoring (push/pop/close)
+        uint64_t EnrichMicros = 0;                // enrichment (from-scratch re-scoring)
+        uint64_t AStarSearchMicros = 0;           // within A*: the graph search
+        uint64_t AStarReconMicros = 0;            // within A*: path reconstruction
+        uint64_t AStarExpansions = 0;             // total A* nodes expanded
+        uint64_t AStarRelaxations = 0;            // total A* out-edges examined
     };
 
     // Common interface for all solvers, so the server can swap them at will.

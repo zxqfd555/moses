@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <unordered_map>
 #include <utility>
 
 namespace NMoses {
@@ -94,6 +95,18 @@ namespace NMoses {
                 cg.Edges.push_back(e);
             }
         }
+
+        // Assign each undirected chain a DENSE id (both directed edges share a Key, so they
+        // get the same ChainId). One-time hash pass at build; lets the per-search used-set
+        // be an O(1) flag array indexed by ChainId instead of an unordered_set of 64-bit Keys.
+        std::unordered_map<uint64_t, uint32_t> keyToChain;
+        keyToChain.reserve(cg.Edges.size());
+        for (TContractedEdge& e : cg.Edges) {
+            const auto [it, inserted] =
+                keyToChain.try_emplace(e.Key, static_cast<uint32_t>(keyToChain.size()));
+            e.ChainId = it->second;
+        }
+        cg.NumChains = static_cast<uint32_t>(keyToChain.size());
         return cg;
     }
 
