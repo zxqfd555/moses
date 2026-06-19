@@ -4,7 +4,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "moses/algorithms/scoring_config.h"
+#include "moses/solver/scoring_config.h"
 #include "moses/formats/poi.h"
 #include "moses/formats/route.h"
 #include "moses/graph/graph.h"
@@ -73,6 +73,7 @@ namespace NMoses {
         double ScorePerMeter(const std::vector<TGeoPoint>& polyline,
                              const std::vector<uint32_t>& nodePath, double& outLength,
                              double& outForest) const;
-        std::vector<TPoi> ScorePois(const std::vector<TGeoPoint>& polyline, double& outPoiScore) const;
+        std::vector<TPoi> ScorePois(const std::vector<TGeoPoint>& polyline,
+                                    const std::vector<uint32_t>& nodePath, double& outPoiScore) const;
     };
 } // namespace NMoses

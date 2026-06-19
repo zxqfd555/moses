@@ -8,9 +8,8 @@ namespace NMoses {
     namespace {
         constexpr double EARTH_RADIUS_M = 6371000.0;
         constexpr double DEG_TO_RAD = M_PI / 180.0;
-        // Meters per degree of latitude, derived from the same sphere radius as the
-        // haversine formula so the two stay numerically consistent.
-        constexpr double METERS_PER_DEG_LAT = EARTH_RADIUS_M * M_PI / 180.0;
+        // METERS_PER_DEG_LAT lives in the header now (NMoses::METERS_PER_DEG_LAT) — same
+        // value (6371000 * M_PI / 180), shared with the scorer and the graph POI-attach build.
 
         double ToRad(double deg) {
             return deg * DEG_TO_RAD;
@@ -85,6 +84,28 @@ namespace NMoses {
         const double ex = px - cx;
         const double ey = py - cy;
         return std::sqrt(ex * ex + ey * ey);
+    }
+
+    double MetersPerLon(double lat) {
+        return METERS_PER_DEG_LAT * std::cos(lat * M_PI / 180.0);
+    }
+
+    TSegmentProjection ProjectOntoSegment(const TGeoPoint& p, const TGeoPoint& a, const TGeoPoint& b,
+                                          double mPerLonA) {
+        const double bx = (b.Lon - a.Lon) * mPerLonA;
+        const double by = (b.Lat - a.Lat) * METERS_PER_DEG_LAT;
+        const double px = (p.Lon - a.Lon) * mPerLonA;
+        const double py = (p.Lat - a.Lat) * METERS_PER_DEG_LAT;
+
+        const double segLenSq = bx * bx + by * by;
+        double t = 0.0;
+        if (segLenSq > 0.0) {
+            t = std::clamp((px * bx + py * by) / segLenSq, 0.0, 1.0);
+        }
+        const double cx = t * bx;
+        const double cy = t * by;
+        const double dist = std::sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
+        return {t, dist};
     }
 
     TTile TileOf(const TGeoPoint& point, double tileSizeDeg) {

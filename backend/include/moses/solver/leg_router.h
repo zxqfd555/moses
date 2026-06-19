@@ -4,9 +4,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include "moses/algorithms/scoring_config.h"
-#include "moses/graph/astar.h"
-#include "moses/graph/contracted_graph.h"
+#include "moses/solver/scoring_config.h"
+#include "moses/algorithms/astar.h"
+#include "moses/solver/contracted_graph.h"
 #include "moses/graph/graph.h"
 
 namespace NMoses {
@@ -125,6 +125,7 @@ namespace NMoses {
         std::vector<std::vector<double>> AnchorMeters_;  // [i][j] = free metres Anchors_[i]->[j]
         std::unordered_map<uint64_t, TLeg> FreeLegs_;    // (from<<32|to) -> free leg
         TAStarScratch AStarScratch_;                     // reused across all penalised A*
+        TPathResult AStarResult_;                        // reused A* out-param (keeps Nodes buffer)
         mutable TIndexedMinHeap DijkstraHeap_;           // reused across all precompute Dijkstras
         uint64_t AStarCalls_ = 0;
         uint64_t DijkstraMicros_ = 0;                    // time in BuildTrees()+BuildMeters()

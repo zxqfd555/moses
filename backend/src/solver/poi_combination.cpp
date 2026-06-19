@@ -1,4 +1,4 @@
-#include "moses/algorithms/poi_combination.h"
+#include "moses/solver/poi_combination.h"
 
 #include <algorithm>
 #include <chrono>
@@ -13,9 +13,9 @@
 #include <utility>
 #include <vector>
 
-#include "moses/algorithms/incremental_scorer.h"
-#include "moses/algorithms/leg_router.h"
-#include "moses/algorithms/scorer.h"
+#include "moses/solver/incremental_scorer.h"
+#include "moses/solver/leg_router.h"
+#include "moses/solver/scorer.h"
 #include "moses/util/geo.h"
 #include "moses/util/stage_profile.h"
 
@@ -191,14 +191,47 @@ namespace NMoses {
                 return extras;
             }
 
+            // Free (penalty-free) shortest-distance length, in metres, of the stop sequence
+            // start -> orderedStops... -> goal. Since free distance <= any real leg, this is
+            // a true lower bound on the route's actual length.
+            double StopSeqFreeMeters(const std::vector<uint32_t>& orderedStops) const {
+                uint32_t prev = Router_.Local(StartNode_);
+                double sum = 0.0;
+                for (uint32_t node : orderedStops) {
+                    const uint32_t cur = Router_.Local(node);
+                    sum += Router_.FreeMeters(prev, cur);
+                    prev = cur;
+                }
+                return sum + Router_.FreeMeters(prev, Router_.Local(GoalNode_));
+            }
+
             // Try inserting `extra` at every gap of `orderedStops`; if some position
             // improves the score within the length cap, apply it. Returns true if so.
             bool InsertExtra(const TStop* extra, std::vector<uint32_t>& orderedStops,
                              std::vector<uint32_t>& path, TScoredRoute& scored) {
+                // Length lower bound of the current route by free anchor distances, so a
+                // position can be skipped the moment its minimum possible length overruns the
+                // cap — that trial would be rejected after a full BuildPath+Score anyway, so
+                // skipping it is bit-identical and avoids the expensive re-route+re-score.
+                const double curFreeSum = StopSeqFreeMeters(orderedStops);
+                const uint32_t exLocal = Router_.Local(extra->Node);
+
                 std::vector<uint32_t> bestStops, bestPath;
                 TScoredRoute bestScored = scored;
                 bool improved = false;
                 for (size_t pos = 0; pos <= orderedStops.size(); ++pos) {
+                    // Gap (a, b) that `extra` would split; free-distance length of the trial =
+                    // current minus the a->b leg plus a->extra and extra->b.
+                    const uint32_t aLocal =
+                        Router_.Local(pos == 0 ? StartNode_ : orderedStops[pos - 1]);
+                    const uint32_t bLocal =
+                        Router_.Local(pos == orderedStops.size() ? GoalNode_ : orderedStops[pos]);
+                    const double trialFreeMeters = curFreeSum - Router_.FreeMeters(aLocal, bLocal) +
+                                                   Router_.FreeMeters(aLocal, exLocal) +
+                                                   Router_.FreeMeters(exLocal, bLocal);
+                    if (trialFreeMeters > Request_.MaxLengthMeters) {
+                        continue;  // can't fit even with free legs
+                    }
                     std::vector<uint32_t> trial = orderedStops;
                     trial.insert(trial.begin() + static_cast<long>(pos), extra->Node);
                     std::vector<uint32_t> p = BuildPath(trial);

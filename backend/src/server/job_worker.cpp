@@ -8,10 +8,10 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
-#include "moses/algorithms/path_finder.h"
-#include "moses/algorithms/scorer.h"
-#include "moses/algorithms/scoring_config.h"
-#include "moses/algorithms/similarity.h"
+#include "moses/solver/path_finder.h"
+#include "moses/solver/scorer.h"
+#include "moses/solver/scoring_config.h"
+#include "moses/solver/similarity.h"
 #include "moses/formats/json.h"
 #include "moses/graph/elevation.h"
 #include "moses/graph/osm_parser.h"

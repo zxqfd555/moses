@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "moses/algorithms/similarity.h"
+#include "moses/solver/similarity.h"
 #include "moses/graph/graph.h"
 
 using namespace NMoses;

@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "moses/algorithms/scorer.h"
-#include "moses/algorithms/scoring_config.h"
+#include "moses/solver/scorer.h"
+#include "moses/solver/scoring_config.h"
 #include "moses/graph/graph.h"
 
 #include "test_helpers.h"

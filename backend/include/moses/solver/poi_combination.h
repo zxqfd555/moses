@@ -1,6 +1,6 @@
 #pragma once
 
-#include "moses/algorithms/path_finder.h"
+#include "moses/solver/path_finder.h"
 
 namespace NMoses {
     // How the solver enumerates candidate routes over the chosen stops. Both explore

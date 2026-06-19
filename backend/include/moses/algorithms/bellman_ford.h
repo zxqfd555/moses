@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "moses/graph/dijkstra.h"  // INF_DISTANCE
+#include "moses/algorithms/dijkstra.h"  // INF_DISTANCE
 
 namespace NMoses {
     // Reference single-source shortest paths by Bellman-Ford — O(V*E), NO heap and NO

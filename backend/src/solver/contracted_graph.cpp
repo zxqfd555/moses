@@ -1,4 +1,4 @@
-#include "moses/graph/contracted_graph.h"
+#include "moses/solver/contracted_graph.h"
 
 #include <algorithm>
 #include <limits>

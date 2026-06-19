@@ -1,4 +1,4 @@
-#include "moses/algorithms/scoring_config.h"
+#include "moses/solver/scoring_config.h"
 
 #include <fstream>
 

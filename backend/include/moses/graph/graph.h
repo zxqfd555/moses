@@ -11,6 +11,17 @@
 #include "moses/util/geo.h"
 
 namespace NMoses {
+    // A scored POI "pulled in" by an edge: its global index plus the projection of the POI
+    // onto this directed segment (clamped parameter T in [0,1] and perpendicular distance).
+    // Precomputed at graph build so scoring is a per-edge lookup instead of a per-POI scan
+    // over the whole polyline. Indexed for one DIRECTED edge (the projection's T/Dist depend
+    // on traversal direction via MetersPerLon(a.Lat)).
+    struct TPoiAttach {
+        uint32_t Gi = 0;
+        double T = 0.0;
+        double Dist = 0.0;
+    };
+
     // A directed, walkable connection to another node. The graph stores both
     // directions of every OSM segment so walks can go either way.
     struct TGraphEdge {
@@ -18,6 +29,10 @@ namespace NMoses {
         float LengthMeters = 0.0f;
         EWayKind Kind = EWayKind::Unknown;
         TWayAttributes Attrs;
+        // Scored graph POIs within the visit radius of this segment: a [start, start+count)
+        // slice of TGraph::EdgePoiAttach(). 0/0 when none (the common case).
+        uint32_t PoiAttachStart = 0;
+        uint32_t PoiAttachCount = 0;
     };
 
     // An immutable routing graph: nodes (coordinates), CSR adjacency, points of
@@ -37,6 +52,9 @@ namespace NMoses {
         }
 
         const std::vector<TPoi>& Pois() const { return PoiList; }
+
+        // Flat pool of per-edge POI attachments (see TGraphEdge::PoiAttachStart/Count).
+        const std::vector<TPoiAttach>& EdgePoiAttach() const { return PoiAttach; }
 
         // Convenience amenities along the way (all drinking water, toilets, picnic
         // tables). These are NOT scored — they only annotate finished routes so the
@@ -76,6 +94,7 @@ namespace NMoses {
         std::vector<TGeoPoint> Locations;
         std::vector<uint32_t> EdgeOffsets;  // size NodeCount()+1 (CSR row pointers)
         std::vector<TGraphEdge> Edges;      // size EdgeCount()
+        std::vector<TPoiAttach> PoiAttach;  // flat per-edge POI attachments (CSR via edges)
         std::vector<TPoi> PoiList;
         std::vector<TPoi> AmenityList;
 
@@ -123,8 +142,11 @@ namespace NMoses {
 
         // `pruneDeadEnds` strips no-POI dead-end tails (see PruneNoPoiDeadEnds). Off by
         // default so small test fixtures (often POI-less trees) are left intact; the
-        // production graph build turns it on.
-        TGraph Build(double gridCellDeg = 0.002, bool pruneDeadEnds = false) const;
+        // production graph build turns it on. `poiAttachRadiusMeters` MUST equal the
+        // scorer's PoiVisitRadiusMeters so the precomputed attachments match what the
+        // scorer would have found by scanning (bit-identical).
+        TGraph Build(double gridCellDeg = 0.002, bool pruneDeadEnds = false,
+                     double poiAttachRadiusMeters = 60.0) const;
 
     private:
         std::vector<TGeoPoint> Locations;

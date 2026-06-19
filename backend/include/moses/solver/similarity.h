@@ -4,7 +4,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "moses/algorithms/path_finder.h"
+#include "moses/solver/path_finder.h"
 #include "moses/graph/graph.h"
 
 namespace NMoses {

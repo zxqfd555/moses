@@ -38,17 +38,20 @@ namespace NMoses {
         bool Empty() const { return Heap_.empty(); }
 
         // Insert `node` with `key`, or lower its key if already queued (never raises it).
+        // Both cases are one sift-up of the new (key, node): for a decrease the node's old
+        // slot is the starting hole, for an insert it's a fresh slot at the end. The new
+        // item is carried in a register and written exactly once (at the settling hole) —
+        // no pre-write of the key and no re-read of the slot.
         void PushOrDecrease(uint32_t node, double key) {
             if (Stamp_[node] == Gen_) {  // already queued -> decrease-key in place
                 const size_t i = Pos_[node];
                 if (key < Heap_[i].first) {
-                    Heap_[i].first = key;
-                    SiftUp(i);
+                    SiftUp(i, {key, node});
                 }
-            } else {  // new -> append at the end and bubble up
+            } else {  // new -> grow by one slot and bubble up into it
                 Stamp_[node] = Gen_;
-                Heap_.push_back({key, node});
-                SiftUp(Heap_.size() - 1);
+                Heap_.emplace_back();  // placeholder hole, overwritten by the sift
+                SiftUp(Heap_.size() - 1, {key, node});
             }
         }
 
@@ -78,17 +81,18 @@ namespace NMoses {
             Pos_[it.second] = static_cast<uint32_t>(i);
         }
 
-        void SiftUp(size_t i) {
-            const TItem it = Heap_[i];
-            while (i > 0) {
-                const size_t parent = (i - 1) / 2;
+        // Sift `it` up from a hole at `hole`: slide heavier parents down into the hole until
+        // `it` is no lighter than the parent, then settle it (the only write of `it`).
+        void SiftUp(size_t hole, const TItem& it) {
+            while (hole > 0) {
+                const size_t parent = (hole - 1) / 2;
                 if (!Lighter(it, Heap_[parent])) {
                     break;
                 }
-                Place(i, Heap_[parent]);  // pull the heavier parent down into the hole
-                i = parent;
+                Place(hole, Heap_[parent]);  // pull the heavier parent down into the hole
+                hole = parent;
             }
-            Place(i, it);
+            Place(hole, it);
         }
 
         void SiftDown(size_t i) {

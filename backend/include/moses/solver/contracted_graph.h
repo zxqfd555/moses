@@ -5,7 +5,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "moses/algorithms/scoring_config.h"
+#include "moses/solver/scoring_config.h"
 #include "moses/graph/graph.h"
 #include "moses/util/geo.h"
 

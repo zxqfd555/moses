@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "moses/algorithms/poi_combination.h"
-#include "moses/algorithms/scorer.h"
+#include "moses/solver/poi_combination.h"
+#include "moses/solver/scorer.h"
 
 using namespace NMoses;
 

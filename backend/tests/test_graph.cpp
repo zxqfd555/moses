@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "moses/graph/osm_parser.h"
-#include "moses/graph/pathfinder.h"
+#include "moses/algorithms/pathfinder.h"
 
 #include "test_helpers.h"
 

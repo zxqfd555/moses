@@ -1,4 +1,4 @@
-#include "moses/graph/pathfinder.h"
+#include "moses/algorithms/pathfinder.h"
 
 namespace NMoses {
     std::vector<double> ShortestDistancesFrom(const TGraph& graph, uint32_t source) {

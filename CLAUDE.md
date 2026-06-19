@@ -73,55 +73,54 @@ logging; comments in English. Headers in `include/moses/<module>/`, impl in
 - **formats/** — proxy types: `geo`(TGeoPoint), `way`(EWayKind, TWayAttributes incl.
   AlongWater/InPark/InForest), `poi`(EPoiKind, TPoi), `route`, `route_request`, `json`
   (ADL to/from_json; TGeoPoint serialises as `[lat,lon]`).
-- **graph/** — `graph` (TGraph CSR + spatial grid + POIs + amenities + **connected
-  components**; `SnapEndpoints` resolves start/end to routable, connected nodes —
-  avoids isolated fragments; TGraphBuilder. `Build(grid, pruneDeadEnds)` can strip
-  **no-POI dead-end tails** (`PruneNoPoiDeadEnds`): iterated leaf-removal of degree-1
-  nodes that aren't within 80 m of a scored POI, cascading back to the first real
-  junction. Connectivity-safe by construction (a dead-end's removal disconnects
-  nothing) and POI-preserving, so good routes never change — a route never walks into
-  a no-POI dead-end (that's a penalised out-and-back). On IdF station loops this cut
-  the full graph ~7–14% and the contracted graph ~25% with **bit-identical** routes
-  (verified by `tools/route_regression.py`). On by default; off via `MOSES_PRUNE_DEADENDS=0`),
-  `osm_parser` (classify ways/POIs/
-  amenities, build graph, **POI accessibility filter** via the POI factory, forest/
-  park rings), `poi_factory` (`IPoi` polymorphic POIs + `CreatePoi` factory; most
-  kinds use the default always-accessible impl, castles/fortresses (`TCastlePoi`)
-  override `IsAccessible` — see castle accessibility below), `tile_source`
-  (`ITileSource` interface), `overpass` (per-tile Overpass downloader,
-  retry/backoff), `pbf_tile_source` (regional .osm.pbf via libosmium → tiles),
-  `regions` (`TRegionIndex`: planet-wide Geofabrik index resolver), `dijkstra`
+**Three layers, separated on purpose** (OSM utilities | pure graph algorithms we
+optimise hard | the route solver): `graph/` ← `algorithms/` ← `solver/`.
+
+- **graph/** — OSM-derived data + building. `graph` (TGraph CSR + spatial grid + POIs +
+  amenities + **connected components**; `SnapEndpoints` resolves start/end to routable,
+  connected nodes — avoids isolated fragments; TGraphBuilder. `Build(grid, pruneDeadEnds)`
+  can strip **no-POI dead-end tails** (`PruneNoPoiDeadEnds`): iterated leaf-removal of
+  degree-1 nodes that aren't within 80 m of a scored POI, cascading back to the first real
+  junction. Connectivity-safe by construction and POI-preserving, so good routes never
+  change. On IdF station loops this cut the full graph ~7–14% and the contracted graph
+  ~25% with **bit-identical** routes. On by default; off via `MOSES_PRUNE_DEADENDS=0`),
+  `osm_parser` (classify ways/POIs/amenities, build graph, **POI accessibility filter**
+  via the POI factory, forest/park rings), `poi_factory` (`IPoi` polymorphic POIs +
+  `CreatePoi` factory; most kinds use the default always-accessible impl, castles/
+  fortresses (`TCastlePoi`) override `IsAccessible` — see castle accessibility below),
+  `tile_source` (`ITileSource` interface), `overpass` (per-tile Overpass downloader,
+  retry/backoff), `pbf_tile_source` (regional .osm.pbf via libosmium → tiles), `regions`
+  (`TRegionIndex`: planet-wide Geofabrik index resolver), `elevation` (best-effort DEM).
+- **algorithms/** — pure, heavily-optimised graph algorithms (no OSM/solver deps). `dijkstra`
   (generic `Dijkstra(TDijkstraContext)`) and `astar` (generic `AStar(TAStarContext)`) —
-  each in its own header, **templated on the graph type** so they run on the full graph
-  or the contracted one; the context structs hold graph/functors/buffers **entirely by
-  reference, no pointers**. Both share one open-set: `indexed_heap` (`TIndexedMinHeap`,
-  a hand-rolled binary min-heap with O(1) decrease-key via a node→slot map and generation-
+  each in its own header, **templated on the graph type** (so they run on full or contracted
+  graph) AND on the cost/heuristic functors (call-site lambdas inlined into the hot loop —
+  why they're header-only, no `.cpp`); contexts hold graph/functors/buffers **entirely by
+  reference, no pointers**. Both share one open-set: `indexed_heap` (`TIndexedMinHeap`, a
+  hand-rolled binary min-heap with O(1) decrease-key via a node→slot map and generation-
   stamped O(1) reset) — replaces a `std::priority_queue` with lazy deletion, so the heap
   holds one slot per node and never pops a stale entry; ties broken by node id for a
   deterministic pop order (routes stay bit-identical). Validated against `bellman_ford`
   (`BellmanFord`, a heap-free O(V·E) reference used ONLY in tests) by `test_shortest_paths_stress`:
   5000 random graphs each cross-checking Dijkstra vs BF (directed, random weights) and A* vs
   BF (undirected, integer coords, **L1/Manhattan** edge weight & heuristic — admissible and
-  consistent, unlike squared-Euclidean which breaks the triangle inequality). `pathfinder` is now a thin umbrella (`ShortestDistancesFrom`/
-  `ShortestPath` built on those contexts), `contracted_graph` (`TContractedGraph`: the full
-  graph with every degree-2 "shape point" chain collapsed into one atomic edge — same
-  shortest paths, far fewer nodes for A* to expand; keeps anchors (start/goal/stops);
-  `CostFirst`/`CostAgain` filled per search, `LengthMeters` for the length prune;
-  `SubNodes` expands a found edge back to full ids for scoring/display), `elevation`
-  (best-effort DEM).
-- **algorithms/** — `scoring_config` (`TScoringConfig`, loads scoring.json),
-  `scorer` (`TRouteScorer`: per-meter additive + 10 m re-walk zeroing + POI bonuses
-  with spacing caps + forest meters; `FindPoisAlongPolyline`), `incremental_scorer`
+  consistent, unlike squared-Euclidean which breaks the triangle inequality). `pathfinder` is
+  a thin `TGraph` umbrella (`ShortestDistancesFrom`/`ShortestPath` over those contexts).
+- **solver/** (was `algorithms/`) — the route solver. `scoring_config` (`TScoringConfig`,
+  loads scoring.json), `scorer` (`TRouteScorer`: per-meter additive + 10 m re-walk zeroing +
+  POI bonuses with spacing caps + forest meters; `FindPoisAlongPolyline`), `incremental_scorer`
   (`TIncrementalScorer`: push/pop leg-by-leg scoring for the prefix DFS, bit-identical to
-  `TRouteScorer` — see "Solver internals" below), `similarity`
-  (dedup, ≥40% different), `path_finder` (`IPathFinder` + factory),
-  `leg_router` (`TLegRouter`: routes attractiveness-weighted legs between anchors on
-  the contracted graph — see "Solver internals" below),
-  `poi_combination` (the only solver: picks which POIs to visit, connects them via
-  `TLegRouter`, then greedy enrichment; **search policy** is swappable, see below).
-  `nodesExplored` = count of full candidate routes built & scored (varies per query —
-  not a fixed number); `aStarCalls` = how many legs needed a penalised A* (the rest
-  reused a precomputed free leg).
+  `TRouteScorer`), `similarity` (dedup, ≥40% different), `path_finder` (`IPathFinder` +
+  factory), `leg_router` (`TLegRouter`: routes attractiveness-weighted legs between anchors
+  on the contracted graph), `poi_combination` (the only solver: picks which POIs to visit,
+  connects them via `TLegRouter`, then greedy enrichment; **search policy** swappable, see
+  below). Plus `contracted_graph` (`TContractedGraph`: the full graph with every degree-2
+  "shape point" chain collapsed into one atomic edge — same shortest paths, far fewer nodes
+  for A* to expand; keeps anchors (start/goal/stops); `CostFirst`/`CostAgain` + dense
+  `ChainId` filled per search, `LengthMeters` for the length prune; `SubNodes` expands a
+  found edge back to full ids). It lives here, not in `algorithms/`, because it depends on
+  `scoring_config`. `nodesExplored` = full candidate routes built & scored; `aStarCalls` =
+  legs that needed a penalised A* (the rest reused a precomputed free leg).
 - **storage/** — `durable_storage` (`IDurableStorage`: SetValue/AppendValue/GetByKey/
   GetValues), `sqlite_storage` (one `kv(tbl,k,doc)` table + json_extract; mutex-guarded).
 - **server/** — `gpx`, `geocode` (Photon proxy, Paris-biased, cached; returns

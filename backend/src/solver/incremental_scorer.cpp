@@ -1,4 +1,4 @@
-#include "moses/algorithms/incremental_scorer.h"
+#include "moses/solver/incremental_scorer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,30 +7,9 @@
 
 namespace NMoses {
     namespace {
-        constexpr double M_PER_DEG_LAT = 6371000.0 * M_PI / 180.0;
-
-        double MetersPerLon(double lat) { return M_PER_DEG_LAT * std::cos(lat * M_PI / 180.0); }
-
-        // Same projection as the scorer (precomputed mPerLon at vertex a).
-        struct TProjection {
-            double T = 0.0;
-            double DistanceMeters = 0.0;
-        };
-        TProjection ProjectOntoSegment(const TGeoPoint& p, const TGeoPoint& a, const TGeoPoint& b,
-                                       double mPerLonA) {
-            const double bx = (b.Lon - a.Lon) * mPerLonA;
-            const double by = (b.Lat - a.Lat) * M_PER_DEG_LAT;
-            const double px = (p.Lon - a.Lon) * mPerLonA;
-            const double py = (p.Lat - a.Lat) * M_PER_DEG_LAT;
-            const double segLenSq = bx * bx + by * by;
-            double t = 0.0;
-            if (segLenSq > 0.0) {
-                t = std::clamp((px * bx + py * by) / segLenSq, 0.0, 1.0);
-            }
-            const double cx = t * bx;
-            const double cy = t * by;
-            return {t, std::sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy))};
-        }
+        // MetersPerLon / ProjectOntoSegment / METERS_PER_DEG_LAT now live in util/geo (shared
+        // with the scorer and the graph POI-attach build for bit-identical distances/arcs).
+        constexpr double M_PER_DEG_LAT = METERS_PER_DEG_LAT;
 
         int32_t CellIndex(double v, double cellDeg) {
             return static_cast<int32_t>(std::floor(v / cellDeg));
@@ -183,9 +162,12 @@ namespace NMoses {
             legCum[j] = Length_;
             EWayKind kind = EWayKind::Unknown;
             TWayAttributes attrs;
+            uint32_t attachStart = 0, attachCount = 0;
             if (auto edge = Graph.EdgeBetween(legNodes[j], legNodes[j + 1])) {
                 kind = edge->Kind;
                 attrs = edge->Attrs;
+                attachStart = edge->PoiAttachStart;
+                attachCount = edge->PoiAttachCount;
             }
             const TGeoPoint mid{(a.Lat + b.Lat) / 2.0, (a.Lon + b.Lon) / 2.0};
             const bool rewalked =
@@ -200,25 +182,37 @@ namespace NMoses {
                 const double t = static_cast<double>(s) / steps;
                 Covered_.Add(TGeoPoint{a.Lat + (b.Lat - a.Lat) * t, a.Lon + (b.Lon - a.Lon) * t});
             }
+            // Graph-POI pass for this edge: precomputed attachments (T, dist) feed the same
+            // running-min as the old per-POI scan would have, but with no grid query and no
+            // ProjectOntoSegment at search time. arc = legCum[j] + T * length (length here is
+            // legCum[j+1] - legCum[j]).
+            const std::vector<TPoiAttach>& attach = Graph.EdgePoiAttach();
+            for (uint32_t k = 0; k < attachCount; ++k) {
+                const TPoiAttach& at = attach[attachStart + k];
+                if (at.Dist <= Config.PoiVisitRadiusMeters) {
+                    UpdatePoi(at.Gi, at.Dist, legCum[j] + at.T * length);
+                }
+            }
             Length_ += length;
         }
         legCum[legNodes.size() - 1] = Length_;
         RunningCum_ = Length_;
 
-        // --- POI pass: closest point on this leg, kept as a running minimum ---
-        for (uint32_t gi : NearbyPoiIndices(loc)) {
-            const TPoi& poi = PoiByGlobalIndex(gi);
+        // --- extras pass: user "places" are added per search, so they are NOT in the graph
+        // attachments. There are few of them, so scan the leg directly (same maths). ---
+        for (uint32_t e = 0; e < ExtraPlaces.size(); ++e) {
+            const TGeoPoint& exLoc = ExtraPlaces[e].Location;
             double bestDist = std::numeric_limits<double>::infinity();
             double bestArc = 0.0;
             for (size_t j = 0; j + 1 < legNodes.size(); ++j) {
-                const TProjection pr = ProjectOntoSegment(poi.Location, loc[j], loc[j + 1], mPerLon[j]);
+                const TSegmentProjection pr = ProjectOntoSegment(exLoc, loc[j], loc[j + 1], mPerLon[j]);
                 if (pr.DistanceMeters < bestDist) {
                     bestDist = pr.DistanceMeters;
                     bestArc = legCum[j] + pr.T * (legCum[j + 1] - legCum[j]);
                 }
             }
             if (bestDist <= Config.PoiVisitRadiusMeters) {
-                UpdatePoi(gi, bestDist, bestArc);
+                UpdatePoi(static_cast<uint32_t>(GraphPoiCount + e), bestDist, bestArc);
             }
         }
     }

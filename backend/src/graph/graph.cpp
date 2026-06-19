@@ -306,7 +306,8 @@ namespace NMoses {
         edges.swap(keptEdges);
     }
 
-    TGraph TGraphBuilder::Build(double gridCellDeg, bool pruneDeadEnds) const {
+    TGraph TGraphBuilder::Build(double gridCellDeg, bool pruneDeadEnds,
+                                double poiAttachRadiusMeters) const {
         TGraph g;
         g.PoiList = PoiList;
         g.AmenityList = AmenityList;
@@ -383,6 +384,69 @@ namespace NMoses {
                 g.GridMaxX = std::max(g.GridMaxX, cx);
                 g.GridMinY = std::min(g.GridMinY, cy);
                 g.GridMaxY = std::max(g.GridMaxY, cy);
+            }
+        }
+
+        // --- Per-edge POI attachments (graph POIs only) ---
+        // For each scored POI, find the DIRECTED edges whose segment passes within the visit
+        // radius and store the projection (T, dist), computed with the SAME ProjectOntoSegment
+        // the scorer uses. The scorer then unions these along a route's edges instead of
+        // scanning the whole polyline per POI (extra places, added per search, stay on the
+        // old grid path). A POI within `radius` of an edge sits within radius+maxEdgeLen of an
+        // endpoint, so a node-grid ring that size catches every candidate edge — no misses.
+        if (poiAttachRadiusMeters > 0.0 && !g.PoiList.empty() && !g.Edges.empty()) {
+            float maxEdgeLen = 0.0f;
+            for (const TGraphEdge& e : g.Edges) {
+                maxEdgeLen = std::max(maxEdgeLen, e.LengthMeters);
+            }
+            const double cellMeters = gridCellDeg * METERS_PER_DEG_LAT;
+            const int reach = std::max(
+                1, static_cast<int>(std::ceil((poiAttachRadiusMeters + maxEdgeLen) / cellMeters)));
+
+            // Collect flat (edge index, attach) records, then group into the CSR — avoids
+            // allocating an empty vector per edge on a multi-million-edge graph.
+            std::vector<std::pair<uint32_t, TPoiAttach>> records;
+            for (uint32_t gi = 0; gi < g.PoiList.size(); ++gi) {
+                const TGeoPoint& poi = g.PoiList[gi].Location;
+                const int32_t cx = static_cast<int32_t>(std::floor(poi.Lon / gridCellDeg));
+                const int32_t cy = static_cast<int32_t>(std::floor(poi.Lat / gridCellDeg));
+                for (int dy = -reach; dy <= reach; ++dy) {
+                    for (int dx = -reach; dx <= reach; ++dx) {
+                        auto it = g.Grid.find(g.CellKey(cx + dx, cy + dy));
+                        if (it == g.Grid.end()) {
+                            continue;
+                        }
+                        for (uint32_t from : it->second) {
+                            const TGeoPoint& a = g.Locations[from];
+                            const double mPerLon = MetersPerLon(a.Lat);
+                            for (uint32_t ei = g.EdgeOffsets[from]; ei < g.EdgeOffsets[from + 1];
+                                 ++ei) {
+                                const TGeoPoint& b = g.Locations[g.Edges[ei].To];
+                                const TSegmentProjection pr = ProjectOntoSegment(poi, a, b, mPerLon);
+                                if (pr.DistanceMeters <= poiAttachRadiusMeters) {
+                                    records.push_back({ei, {gi, pr.T, pr.DistanceMeters}});
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // CSR: count per edge, prefix-sum offsets, scatter (preserves gi order per edge).
+            for (const auto& [ei, at] : records) {
+                ++g.Edges[ei].PoiAttachCount;
+            }
+            uint32_t run = 0;
+            for (TGraphEdge& e : g.Edges) {
+                e.PoiAttachStart = run;
+                run += e.PoiAttachCount;
+            }
+            g.PoiAttach.resize(records.size());
+            std::vector<uint32_t> cursor(g.Edges.size());
+            for (uint32_t ei = 0; ei < g.Edges.size(); ++ei) {
+                cursor[ei] = g.Edges[ei].PoiAttachStart;
+            }
+            for (const auto& [ei, at] : records) {
+                g.PoiAttach[cursor[ei]++] = at;
             }
         }
 

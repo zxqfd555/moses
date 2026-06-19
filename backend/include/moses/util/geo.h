@@ -51,6 +51,23 @@ namespace NMoses {
     // with (graph edges, POI proximity, re-walk detection).
     double PointToSegmentMeters(const TGeoPoint& p, const TGeoPoint& a, const TGeoPoint& b);
 
+    // Metres per degree of LATITUDE — a constant for the local equirectangular plane our
+    // POI / re-walk geometry uses (value bit-identical to 6371000 * M_PI / 180).
+    inline constexpr double METERS_PER_DEG_LAT = 6371000.0 * 3.14159265358979323846 / 180.0;
+
+    // Metres per degree of LONGITUDE at `lat` (shrinks with cos(lat)).
+    double MetersPerLon(double lat);
+
+    // Projection of `p` onto segment [a, b] on the local plane: the clamped parameter t in
+    // [0, 1] and the perpendicular distance in metres. `mPerLonA` = MetersPerLon(a.Lat),
+    // passed in so a caller projecting many points against the same `a` hoists the cos().
+    struct TSegmentProjection {
+        double T = 0.0;
+        double DistanceMeters = 0.0;
+    };
+    TSegmentProjection ProjectOntoSegment(const TGeoPoint& p, const TGeoPoint& a, const TGeoPoint& b,
+                                          double mPerLonA);
+
     // Which tile a coordinate falls into.
     TTile TileOf(const TGeoPoint& point, double tileSizeDeg = DEFAULT_TILE_SIZE_DEG);
 

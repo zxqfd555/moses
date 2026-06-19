@@ -4,8 +4,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "moses/algorithms/scorer.h"  // TScoredRoute
-#include "moses/algorithms/scoring_config.h"
+#include "moses/solver/scorer.h"  // TScoredRoute
+#include "moses/solver/scoring_config.h"
 #include "moses/formats/poi.h"
 #include "moses/graph/graph.h"
 #include "moses/util/geo.h"

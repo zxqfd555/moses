@@ -6,8 +6,8 @@
 #include <utility>
 #include <vector>
 
-#include "moses/graph/dijkstra.h"       // INF_DISTANCE
-#include "moses/graph/indexed_heap.h"  // TIndexedMinHeap
+#include "moses/algorithms/dijkstra.h"       // INF_DISTANCE
+#include "moses/algorithms/indexed_heap.h"  // TIndexedMinHeap
 
 namespace NMoses {
     // Diagnostic only: count nodes expanded / edges relaxed (a stack inc per edge in the
@@ -83,13 +83,21 @@ namespace NMoses {
 
     // Generic A* over `ctx`. Templated on the graph and functors so the hot loop stays
     // inlined; the graph must provide NodeCount() and EdgesOf(node) (each edge exposing
-    // .To and .LengthMeters).
+    // .To and .LengthMeters). The result is an OUT-param so a caller doing many searches
+    // reuses its `Nodes` buffer (cleared, not reallocated) instead of a fresh vector each
+    // call.
     template <typename TGraphT, typename TEdgeCost, typename THeuristic>
-    TPathResult AStar(const TAStarContext<TGraphT, TEdgeCost, THeuristic>& ctx) {
+    void AStar(const TAStarContext<TGraphT, TEdgeCost, THeuristic>& ctx, TPathResult& result) {
+        result.Found = false;
+        result.Cost = INF_DISTANCE;
+        result.LengthMeters = 0.0;
+        result.Expansions = 0;
+        result.Relaxations = 0;
+        result.Nodes.clear();  // keeps capacity across calls
+
         const size_t n = ctx.Graph.NodeCount();
-        TPathResult result;
         if (ctx.Start >= n || ctx.Goal >= n) {
-            return result;
+            return;
         }
 
         TAStarScratch& s = ctx.Scratch;
@@ -137,7 +145,7 @@ namespace NMoses {
         }
 
         if (gScore(ctx.Goal) == INF_DISTANCE) {
-            return result;  // unreachable
+            return;  // unreachable
         }
 
         // Reconstruct the node path goal -> start, then reverse.
@@ -151,6 +159,5 @@ namespace NMoses {
             }
         }
         std::reverse(result.Nodes.begin(), result.Nodes.end());
-        return result;
     }
 } // namespace NMoses

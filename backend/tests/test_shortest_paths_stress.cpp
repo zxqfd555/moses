@@ -6,10 +6,10 @@
 #include <random>
 #include <vector>
 
-#include "moses/graph/astar.h"
-#include "moses/graph/bellman_ford.h"
-#include "moses/graph/dijkstra.h"
-#include "moses/graph/indexed_heap.h"
+#include "moses/algorithms/astar.h"
+#include "moses/algorithms/bellman_ford.h"
+#include "moses/algorithms/dijkstra.h"
+#include "moses/algorithms/indexed_heap.h"
 
 // Randomised cross-checks of the heap-based shortest-path algorithms (Dijkstra, A*)
 // against an independent Bellman-Ford oracle. Bellman-Ford shares NO machinery with them
@@ -139,7 +139,8 @@ namespace NMoses {
 
             const auto edgeCost = [](uint32_t, const TStressEdge& e) { return e.LengthMeters; };
             const auto heuristic = [&](uint32_t u) { return l1(u, goal); };
-            const TPathResult r = AStar(TAStarContext{g, start, goal, edgeCost, heuristic, scratch});
+            TPathResult r;
+            AStar(TAStarContext{g, start, goal, edgeCost, heuristic, scratch}, r);
 
             const std::vector<double> ref = BellmanFord(g, start, EdgeWeight);
 

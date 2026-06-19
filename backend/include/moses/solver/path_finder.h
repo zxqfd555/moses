@@ -4,7 +4,7 @@
 #include <memory>
 #include <vector>
 
-#include "moses/algorithms/scorer.h"
+#include "moses/solver/scorer.h"
 #include "moses/formats/route_request.h"
 #include "moses/graph/graph.h"
 #include "moses/util/time_budget.h"

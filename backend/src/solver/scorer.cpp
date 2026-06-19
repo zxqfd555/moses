@@ -1,47 +1,17 @@
-#include "moses/algorithms/scorer.h"
+#include "moses/solver/scorer.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <unordered_set>
 
 #include "moses/util/proximity.h"
 
 namespace NMoses {
     namespace {
-        constexpr double M_PER_DEG_LAT = 6371000.0 * M_PI / 180.0;
-
-        // Project p onto segment [a,b] on a local equirectangular plane. Returns the
-        // clamped parameter t in [0,1] and the perpendicular distance in meters.
-        // `mPerLonA` is the metres-per-degree-longitude at a.Lat, precomputed by the
-        // caller once per vertex so the cos() isn't re-evaluated for every POI.
-        struct TProjection {
-            double T = 0.0;
-            double DistanceMeters = 0.0;
-        };
-
-        TProjection ProjectOntoSegment(const TGeoPoint& p, const TGeoPoint& a, const TGeoPoint& b,
-                                       double mPerLonA) {
-            const double bx = (b.Lon - a.Lon) * mPerLonA;
-            const double by = (b.Lat - a.Lat) * M_PER_DEG_LAT;
-            const double px = (p.Lon - a.Lon) * mPerLonA;
-            const double py = (p.Lat - a.Lat) * M_PER_DEG_LAT;
-
-            const double segLenSq = bx * bx + by * by;
-            double t = 0.0;
-            if (segLenSq > 0.0) {
-                t = std::clamp((px * bx + py * by) / segLenSq, 0.0, 1.0);
-            }
-            const double cx = t * bx;
-            const double cy = t * by;
-            const double dist = std::sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
-            return {t, dist};
-        }
-
-        // Metres-per-degree-longitude at a given latitude (the per-vertex constant above).
-        double MetersPerLon(double lat) {
-            return M_PER_DEG_LAT * std::cos(lat * M_PI / 180.0);
-        }
+        // ProjectOntoSegment / MetersPerLon / METERS_PER_DEG_LAT now live in util/geo (shared
+        // with the graph POI-attach build so both compute distances/arcs bit-identically).
 
         // Cell coordinate / packed key for the POI grid (matches TProximityGrid's scheme).
         int32_t CellIndex(double v, double cellDeg) {
@@ -88,7 +58,7 @@ namespace NMoses {
     // reproduces the original "all Graph.Pois() then all ExtraPlaces" order exactly.
     void TRouteScorer::BuildPoiGrid() {
         GraphPoiCount = Graph.Pois().size();
-        PoiCellDeg = std::max(0.00005, Config.PoiVisitRadiusMeters / M_PER_DEG_LAT);
+        PoiCellDeg = std::max(0.00005, Config.PoiVisitRadiusMeters / METERS_PER_DEG_LAT);
         const auto add = [&](const TGeoPoint& loc, uint32_t globalIndex) {
             PoiCells[PackCell(CellIndex(loc.Lon, PoiCellDeg), CellIndex(loc.Lat, PoiCellDeg))]
                 .push_back(globalIndex);
@@ -108,7 +78,7 @@ namespace NMoses {
 
     std::vector<uint32_t> TRouteScorer::NearbyPoiIndices(const std::vector<TGeoPoint>& polyline,
                                                          double radiusMeters) const {
-        const double cellMeters = PoiCellDeg * M_PER_DEG_LAT;
+        const double cellMeters = PoiCellDeg * METERS_PER_DEG_LAT;
         const double step = cellMeters;  // sample segments at one cell apart
         // A POI within `radius` of the route is within `radius + step/2` of some sample,
         // so this many cells out is a guaranteed superset (exact distance checked later).
@@ -198,6 +168,7 @@ namespace NMoses {
     }
 
     std::vector<TPoi> TRouteScorer::ScorePois(const std::vector<TGeoPoint>& polyline,
+                                              const std::vector<uint32_t>& nodePath,
                                               double& outPoiScore) const {
         outPoiScore = 0.0;
         if (polyline.size() < 2) {
@@ -214,33 +185,67 @@ namespace NMoses {
             mPerLon[i] = MetersPerLon(polyline[i].Lat);
         }
 
+        // Closest approach of each POI to the route, as a running minimum keyed by global
+        // index. std::map iterates in ascending gi order, reproducing the old NearbyPoiIndices
+        // scan order so the std::sort-by-arc tie-break below is bit-identical.
+        struct TClosest {
+            double Dist = std::numeric_limits<double>::infinity();
+            double Arc = 0.0;
+        };
+        std::map<uint32_t, TClosest> closest;
+        const auto update = [&](uint32_t gi, double dist, double arc) {
+            TClosest& c = closest[gi];
+            if (dist < c.Dist) {
+                c.Dist = dist;
+                c.Arc = arc;
+            }
+        };
+
+        // Graph POIs: walk the route's edges and union their precomputed attachments — the
+        // min over the edges a POI attaches to equals its closest point on the whole route,
+        // so no per-POI polyline scan is needed.
+        const std::vector<TPoiAttach>& attach = Graph.EdgePoiAttach();
+        for (size_t i = 0; i + 1 < nodePath.size(); ++i) {
+            auto edge = Graph.EdgeBetween(nodePath[i], nodePath[i + 1]);
+            if (!edge) {
+                continue;
+            }
+            const double segLen = cumLength[i + 1] - cumLength[i];
+            for (uint32_t k = 0; k < edge->PoiAttachCount; ++k) {
+                const TPoiAttach& at = attach[edge->PoiAttachStart + k];
+                if (at.Dist <= Config.PoiVisitRadiusMeters) {
+                    update(at.Gi, at.Dist, cumLength[i] + at.T * segLen);
+                }
+            }
+        }
+
+        // Extras (user "places") are added per search, so they are not in the attachments;
+        // they are few, so scan the polyline directly.
+        for (size_t e = 0; e < ExtraPlaces.size(); ++e) {
+            const TGeoPoint& exLoc = ExtraPlaces[e].Location;
+            double bestDist = std::numeric_limits<double>::infinity();
+            double bestArc = 0.0;
+            for (size_t i = 0; i + 1 < polyline.size(); ++i) {
+                const TSegmentProjection pr =
+                    ProjectOntoSegment(exLoc, polyline[i], polyline[i + 1], mPerLon[i]);
+                if (pr.DistanceMeters < bestDist) {
+                    bestDist = pr.DistanceMeters;
+                    bestArc = cumLength[i] + pr.T * (cumLength[i + 1] - cumLength[i]);
+                }
+            }
+            if (bestDist <= Config.PoiVisitRadiusMeters) {
+                update(static_cast<uint32_t>(GraphPoiCount + e), bestDist, bestArc);
+            }
+        }
+
         struct TVisit {
             const TPoi* Poi;
             double Arc;  // distance along the route where the POI is closest
         };
         std::vector<TVisit> visits;
-
-        auto consider = [&](const TPoi& poi) {
-            double bestDist = std::numeric_limits<double>::infinity();
-            double bestArc = 0.0;
-            for (size_t i = 0; i + 1 < polyline.size(); ++i) {
-                const TProjection pr =
-                    ProjectOntoSegment(poi.Location, polyline[i], polyline[i + 1], mPerLon[i]);
-                if (pr.DistanceMeters < bestDist) {
-                    bestDist = pr.DistanceMeters;
-                    const double segLen = cumLength[i + 1] - cumLength[i];
-                    bestArc = cumLength[i] + pr.T * segLen;
-                }
-            }
-            if (bestDist <= Config.PoiVisitRadiusMeters) {
-                visits.push_back({&poi, bestArc});
-            }
-        };
-
-        // Only POIs near the route can matter: gather them from the grid (a conservative
-        // superset, in original scan order) instead of scanning every POI in the graph.
-        for (uint32_t gi : NearbyPoiIndices(polyline, Config.PoiVisitRadiusMeters)) {
-            consider(PoiByGlobalIndex(gi));
+        visits.reserve(closest.size());
+        for (const auto& [gi, c] : closest) {
+            visits.push_back({&PoiByGlobalIndex(gi), c.Arc});
         }
 
         // Apply bonuses in route order so spacing caps work.
@@ -292,7 +297,7 @@ namespace NMoses {
 
         result.PerMeterScore =
             ScorePerMeter(result.Polyline, nodePath, result.LengthMeters, result.ForestMeters);
-        result.VisitedPois = ScorePois(result.Polyline, result.PoiScore);
+        result.VisitedPois = ScorePois(result.Polyline, nodePath, result.PoiScore);
         result.Score = result.PerMeterScore + result.PoiScore;
         return result;
     }

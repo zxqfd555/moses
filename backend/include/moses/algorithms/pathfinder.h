@@ -3,8 +3,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "moses/graph/astar.h"      // TAStarContext, AStar, TPathResult
-#include "moses/graph/dijkstra.h"   // TDijkstraContext, Dijkstra, INF_DISTANCE
+#include "moses/algorithms/astar.h"      // TAStarContext, AStar, TPathResult
+#include "moses/algorithms/dijkstra.h"   // TDijkstraContext, Dijkstra, INF_DISTANCE
 #include "moses/graph/graph.h"
 #include "moses/util/geo.h"
 
@@ -26,6 +26,8 @@ namespace NMoses {
             return HaversineMeters(graph.NodeLocation(node), goalLoc);
         };
         TAStarScratch scratch;  // one-off call: no reuse to amortise
-        return AStar(TAStarContext{graph, start, goal, edgeCost, heuristic, scratch});
+        TPathResult result;
+        AStar(TAStarContext{graph, start, goal, edgeCost, heuristic, scratch}, result);
+        return result;
     }
 } // namespace NMoses

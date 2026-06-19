@@ -4,7 +4,7 @@
 #include <limits>
 #include <vector>
 
-#include "moses/graph/indexed_heap.h"  // TIndexedMinHeap
+#include "moses/algorithms/indexed_heap.h"  // TIndexedMinHeap
 
 namespace NMoses {
     inline constexpr double INF_DISTANCE = std::numeric_limits<double>::infinity();

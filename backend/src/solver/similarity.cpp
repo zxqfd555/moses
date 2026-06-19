@@ -1,4 +1,4 @@
-#include "moses/algorithms/similarity.h"
+#include "moses/solver/similarity.h"
 
 #include <algorithm>
 

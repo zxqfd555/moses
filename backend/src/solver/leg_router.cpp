@@ -1,11 +1,11 @@
-#include "moses/algorithms/leg_router.h"
+#include "moses/solver/leg_router.h"
 
 #include <algorithm>
 #include <chrono>
 #include <limits>
 
-#include "moses/graph/astar.h"
-#include "moses/graph/dijkstra.h"
+#include "moses/algorithms/astar.h"
+#include "moses/algorithms/dijkstra.h"
 #include "moses/util/stage_profile.h"
 
 namespace NMoses {
@@ -193,10 +193,10 @@ namespace NMoses {
             const double h = hToTarget[node];
             return h == kInf ? 0.0 : h;  // off-frontier -> Dijkstra fallback
         };
-        TPathResult r;
+        TPathResult& r = AStarResult_;  // reused buffer; AStar clears+refills it
         {
             TScopedStageTimer t(StageProfile().AStarSearchNs);
-            r = AStar(TAStarContext{Cg_, fromLocal, toLocal, edgeCost, heuristic, AStarScratch_});
+            AStar(TAStarContext{Cg_, fromLocal, toLocal, edgeCost, heuristic, AStarScratch_}, r);
         }
         StageProfile().AStarExpansions += r.Expansions;
         StageProfile().AStarRelaxations += r.Relaxations;

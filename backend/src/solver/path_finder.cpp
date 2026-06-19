@@ -1,6 +1,6 @@
-#include "moses/algorithms/path_finder.h"
+#include "moses/solver/path_finder.h"
 
-#include "moses/algorithms/poi_combination.h"
+#include "moses/solver/poi_combination.h"
 
 namespace NMoses {
     std::unique_ptr<IPathFinder> CreatePathFinder(const std::string& name) {
