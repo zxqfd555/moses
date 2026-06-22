@@ -1,5 +1,11 @@
 #include "moses/server/http_server.h"
 
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <map>
 #include <random>
 
 #include <httplib.h>
@@ -35,6 +41,18 @@ namespace NMoses {
             AddCors(res);
             res.status = status;
             res.set_content(j.dump(), "application/json");
+        }
+
+        // Maintenance mode: when MOSES_MAINTENANCE is set to a truthy value the
+        // frontend closes the home page and shows a "stay tuned" notice. Read live
+        // from the environment so flipping it only needs a restart, not a rebuild.
+        bool MaintenanceMode() {
+            const char* v = std::getenv("MOSES_MAINTENANCE");
+            if (!v) {
+                return false;
+            }
+            const std::string s(v);
+            return s == "1" || s == "true" || s == "yes" || s == "on";
         }
     } // namespace
 
@@ -137,6 +155,92 @@ namespace NMoses {
                            "attachment; filename=\"moses-route-" + std::to_string(index) + ".gpx\"");
             res.set_content(RouteToGpx(route, "Moses route " + std::to_string(index + 1)),
                             "application/gpx+xml");
+        });
+
+        // --- Runtime client config (maintenance flag, etc.) ---
+        server.Get("/api/config", [](const httplib::Request&, httplib::Response& res) {
+            SendJson(res, {{"maintenance", MaintenanceMode()}});
+        });
+
+        // --- Aggregate search statistics (for the hidden /stats dashboard) ---
+        server.Get("/api/stats", [this](const httplib::Request&, httplib::Response& res) {
+            const std::vector<nlohmann::json> jobs = Storage.GetValues("jobs", {});
+            const int64_t now = static_cast<int64_t>(std::time(nullptr));
+            const int64_t dayStart = now - (now % 86400);  // UTC midnight
+            const int64_t weekAgo = now - 7 * 86400;
+
+            // One rolling bucket of counts (searches / solve time / route variants).
+            struct TBucket {
+                int64_t searches = 0;
+                int64_t completed = 0;  // jobs that finished with a solve time
+                double solveMsSum = 0.0;
+                int64_t solveMsCount = 0;
+                double routesSum = 0.0;
+                int64_t routesCount = 0;
+                void Add(const nlohmann::json& debug, const nlohmann::json& doc) {
+                    ++searches;
+                    if (doc.contains("solveMs") && doc["solveMs"].is_number()) {
+                        solveMsSum += doc["solveMs"].get<double>();
+                        ++solveMsCount;
+                    }
+                    if (debug.contains("routesReturned") && debug["routesReturned"].is_number()) {
+                        routesSum += debug["routesReturned"].get<double>();
+                        ++routesCount;
+                    }
+                }
+                nlohmann::json ToJson() const {
+                    return {{"searches", searches},
+                            {"avgSolveMs", solveMsCount ? solveMsSum / solveMsCount : 0.0},
+                            {"avgRoutes", routesCount ? routesSum / routesCount : 0.0}};
+                }
+            };
+            TBucket today, week, allTime;
+            // Top start points, grouped by coordinate rounded to ~110 m.
+            std::map<std::string, std::pair<int64_t, std::array<double, 2>>> starts;
+
+            for (const auto& doc : jobs) {
+                if (!doc.contains("debug") || !doc["debug"].is_object()) {
+                    continue;
+                }
+                const auto& debug = doc["debug"];
+                allTime.Add(debug, doc);
+                int64_t created = 0;
+                if (debug.contains("createdAt") && debug["createdAt"].is_number()) {
+                    created = debug["createdAt"].get<int64_t>();
+                }
+                if (created >= dayStart) {
+                    today.Add(debug, doc);
+                }
+                if (created >= weekAgo) {
+                    week.Add(debug, doc);
+                }
+                if (debug.contains("start") && debug["start"].is_array() &&
+                    debug["start"].size() == 2) {
+                    const double lat = debug["start"][0].get<double>();
+                    const double lon = debug["start"][1].get<double>();
+                    char key[48];
+                    std::snprintf(key, sizeof(key), "%.3f,%.3f", lat, lon);
+                    auto& entry = starts[key];
+                    entry.first += 1;
+                    entry.second = {lat, lon};
+                }
+            }
+
+            std::vector<std::pair<std::string, std::pair<int64_t, std::array<double, 2>>>>
+                sorted(starts.begin(), starts.end());
+            std::sort(sorted.begin(), sorted.end(),
+                      [](const auto& a, const auto& b) { return a.second.first > b.second.first; });
+            nlohmann::json topStarts = nlohmann::json::array();
+            for (size_t i = 0; i < sorted.size() && i < 10; ++i) {
+                topStarts.push_back({{"lat", sorted[i].second.second[0]},
+                                     {"lon", sorted[i].second.second[1]},
+                                     {"count", sorted[i].second.first}});
+            }
+
+            SendJson(res, {{"today", today.ToJson()},
+                           {"week", week.ToJson()},
+                           {"allTime", allTime.ToJson()},
+                           {"topStarts", topStarts}});
         });
 
         // --- Optionally serve the built frontend ---

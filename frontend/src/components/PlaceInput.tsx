@@ -1,5 +1,5 @@
 // A text box with an autocomplete dropdown backed by /api/geocode. The user
-// types a place ("Saint Remy", "Лувр"); we debounce, fetch suggestions, and let
+// types a place ("Saint Remy", "Louvre"); we debounce, fetch suggestions, and let
 // them pick one. The chosen suggestion (with coordinates) is reported upward.
 
 import { useEffect, useRef, useState } from "react";

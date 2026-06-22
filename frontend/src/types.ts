@@ -82,3 +82,23 @@ export interface DownloadCheck {
   regions: { name: string; approxSizeMb: number }[];
   approxSizeMb: number;
 }
+
+// Runtime client config from /api/config.
+export interface ClientConfig {
+  maintenance: boolean; // when true, the home page is closed with a "stay tuned" notice
+}
+
+// One rolling bucket of aggregate counts (today / week / all-time).
+export interface StatsBucket {
+  searches: number;
+  avgSolveMs: number;
+  avgRoutes: number;
+}
+
+// Aggregate search statistics from /api/stats (powers the hidden dashboard).
+export interface SearchStats {
+  today: StatsBucket;
+  week: StatsBucket;
+  allTime: StatsBucket;
+  topStarts: { lat: number; lon: number; count: number }[];
+}

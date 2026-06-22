@@ -1,9 +1,11 @@
 // Full-screen interactive map for a single route, with its stats and actions.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import RouteMap from "../components/RouteMap";
+import ShareButton from "../components/ShareButton";
+import ErrorNotice from "../components/ErrorNotice";
 import { googleMapsUrl, gpxUrl, pollSearch } from "../api";
 import { DEBUG } from "../config";
 import type { Route } from "../types";
@@ -11,20 +13,29 @@ import type { Route } from "../types";
 export default function RoutePage() {
   const { token, index } = useParams<{ token: string; index: string }>();
   const [route, setRoute] = useState<Route | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     if (!token || index === undefined) return;
+    setError(null);
+    setRoute(null);
     pollSearch(token)
       .then((status) => {
         const r = status.routes?.[Number(index)];
         if (r) setRoute(r);
-        else setError("Route not found.");
+        else setError(new Error("Route not found."));
       })
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(e));
   }, [token, index]);
 
-  if (error) return <div className="results"><p className="error">{error}</p></div>;
+  useEffect(load, [load]);
+
+  if (error)
+    return (
+      <div className="results">
+        <ErrorNotice error={error} onRetry={load} homeTo={`/results/${token}`} />
+      </div>
+    );
   if (!route) return <div className="results"><p>Loading…</p></div>;
 
   const km = (route.lengthMeters / 1000).toFixed(1);
@@ -41,6 +52,7 @@ export default function RoutePage() {
           {DEBUG && ` · score ${Math.round(route.score)}`}
         </span>
         <span className="route-page-actions">
+          <ShareButton token={token!} index={Number(index)} route={route} />
           <a href={gpxUrl(token!, Number(index))}>Download GPX</a>
           <a href={googleMapsUrl(route)} target="_blank" rel="noreferrer">
             Google Maps

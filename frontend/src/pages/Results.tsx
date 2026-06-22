@@ -1,10 +1,11 @@
 // The results page: fetch the finished job and show up to five distinct routes
 // as cards (already sorted best-score-first by the backend).
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import RouteCard from "../components/RouteCard";
+import ErrorNotice from "../components/ErrorNotice";
 import { pollSearch } from "../api";
 import { DEBUG } from "../config";
 import type { JobStatus } from "../types";
@@ -12,14 +13,20 @@ import type { JobStatus } from "../types";
 export default function Results() {
   const { token } = useParams<{ token: string }>();
   const [status, setStatus] = useState<JobStatus | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     if (!token) return;
-    pollSearch(token).then(setStatus).catch((e) => setError(String(e)));
+    setError(null);
+    setStatus(null);
+    pollSearch(token)
+      .then(setStatus)
+      .catch((e) => setError(e));
   }, [token]);
 
-  if (error) return <div className="results"><p className="error">{error}</p></div>;
+  useEffect(load, [load]);
+
+  if (error) return <div className="results"><ErrorNotice error={error} onRetry={load} /></div>;
   if (!status) return <div className="results"><p>Loading…</p></div>;
 
   const routes = status.routes ?? [];
@@ -27,6 +34,8 @@ export default function Results() {
   return (
     <div className="results">
       <header className="results-header">
+        {/* The form is preserved in sessionStorage, so a new search keeps the
+            previous input — handy when no routes were found. */}
         <Link to="/" className="back-link">
           ← New search
         </Link>
@@ -35,7 +44,8 @@ export default function Results() {
 
       {routes.length === 0 && (
         <p className="empty">
-          {status.message || "We couldn't find a good route here. Try a different area or length."}
+          {status.message ||
+            "We couldn't find a good route here. Try a different area or length — your input has been kept."}
         </p>
       )}
 
@@ -50,7 +60,7 @@ export default function Results() {
       <footer className="debug-footer">
         {DEBUG && status.nodesExplored !== undefined && (
           <div>
-            explored {status.nodesExplored.toLocaleString()} candidate routes
+            explored {status.nodesExplored.toLocaleString("en-US")} candidate routes
             {status.solveMs !== undefined && ` in ${(status.solveMs / 1000).toFixed(1)}s`}
           </div>
         )}

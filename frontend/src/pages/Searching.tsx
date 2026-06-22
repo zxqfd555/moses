@@ -1,35 +1,44 @@
 // The "please wait" screen. It polls the backend once a second and, when the
-// search finishes, redirects to the results page automatically.
+// search finishes, redirects to the results page automatically. A few transient
+// poll failures are tolerated before we surface a friendly error.
 
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
+import ErrorNotice from "../components/ErrorNotice";
 import { pollSearch } from "../api";
 import type { JobStatus } from "../types";
+
+// Consecutive failed polls before we give up and show an error.
+const MAX_POLL_FAILURES = 4;
 
 export default function Searching() {
   const { token } = useParams<{ token: string }>();
   const navigate = useNavigate();
   const [status, setStatus] = useState<JobStatus | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
+    let failures = 0;
 
     // Poll every second until the job is done or errors out.
     const tick = async () => {
       try {
         const s = await pollSearch(token);
         if (cancelled) return;
+        failures = 0;
         setStatus(s);
         if (s.state === "done") {
           navigate(`/results/${token}`);
         } else if (s.state === "error") {
-          setError(s.error || "Something went wrong.");
+          setError(new Error(s.error || "Something went wrong."));
         }
       } catch (e) {
-        if (!cancelled) setError(String(e));
+        // A blip shouldn't kill an in-progress search; only surface after a run.
+        if (cancelled) return;
+        if (++failures >= MAX_POLL_FAILURES) setError(e);
       }
     };
 
@@ -80,13 +89,7 @@ export default function Searching() {
             )}
           </>
         ) : (
-          <>
-            <h2>We hit a snag</h2>
-            <p className="error">{error}</p>
-            <button className="primary" onClick={() => navigate("/")}>
-              Try again
-            </button>
-          </>
+          <ErrorNotice error={error} onRetry={() => navigate("/")} />
         )}
       </div>
     </div>

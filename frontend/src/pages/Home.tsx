@@ -2,13 +2,19 @@
 // options, and launch a search. On submit we first check whether the area needs
 // a one-time map download (and confirm with the user if so), then POST the
 // request, get a token, and navigate to the searching screen.
+//
+// Two cross-cutting behaviours live here too:
+//   * the form is persisted to sessionStorage (formStore) so Back after a
+//     no-results search restores the user's input;
+//   * a maintenance flag from /api/config can close the page entirely.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import PlaceInput from "../components/PlaceInput";
-import { checkDownload, startSearch } from "../api";
+import { checkDownload, getConfig, startSearch } from "../api";
 import { haversineMeters } from "../geo";
+import { loadForm, saveForm } from "../formStore";
 import {
   DEBUG,
   DEFAULT_MAX_KM,
@@ -29,19 +35,34 @@ function prettyRegion(name: string): string {
 export default function Home() {
   const navigate = useNavigate();
 
-  const [start, setStart] = useState<Suggestion | null>(null);
-  const [end, setEnd] = useState<Suggestion | null>(null);
-  const [minKm, setMinKm] = useState(DEFAULT_MIN_KM);
-  const [maxKm, setMaxKm] = useState(DEFAULT_MAX_KM);
-  const [maxRoutes, setMaxRoutes] = useState(DEFAULT_MAX_ROUTES);
-  const [maxSeconds, setMaxSeconds] = useState(DEFAULT_MAX_SOLVE_SECONDS);
+  // Restore any previously entered form (so Back keeps the user's input).
+  const saved = loadForm();
+  const [start, setStart] = useState<Suggestion | null>(saved?.start ?? null);
+  const [end, setEnd] = useState<Suggestion | null>(saved?.end ?? null);
+  const [minKm, setMinKm] = useState(saved?.minKm ?? DEFAULT_MIN_KM);
+  const [maxKm, setMaxKm] = useState(saved?.maxKm ?? DEFAULT_MAX_KM);
+  const [maxRoutes, setMaxRoutes] = useState(saved?.maxRoutes ?? DEFAULT_MAX_ROUTES);
+  const [maxSeconds, setMaxSeconds] = useState(saved?.maxSeconds ?? DEFAULT_MAX_SOLVE_SECONDS);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  // Maintenance flag (null = still checking). On any failure we treat the site
+  // as open rather than locking everyone out.
+  const [maintenance, setMaintenance] = useState<boolean | null>(null);
 
   // When the area needs a map download, we hold the request and ask the user to
   // confirm before kicking it off.
   const [pendingReq, setPendingReq] = useState<SearchRequest | null>(null);
   const [downloadInfo, setDownloadInfo] = useState<DownloadCheck | null>(null);
+
+  useEffect(() => {
+    getConfig().then((c) => setMaintenance(c.maintenance));
+  }, []);
+
+  // Persist the form on every change, so it can be restored after navigation.
+  useEffect(() => {
+    saveForm({ start, end, minKm, maxKm, maxRoutes, maxSeconds });
+  }, [start, end, minKm, maxKm, maxRoutes, maxSeconds]);
 
   // POST the search and move to the waiting screen.
   async function launch(req: SearchRequest) {
@@ -49,8 +70,8 @@ export default function Home() {
     try {
       const token = await startSearch(req);
       navigate(`/searching/${token}`);
-    } catch (e) {
-      setError(String(e));
+    } catch {
+      setError("Couldn't start the search. Something broke on our side — we're already fixing it. Please try again.");
       setSubmitting(false);
     }
   }
@@ -111,6 +132,25 @@ export default function Home() {
   function cancelDownload() {
     setDownloadInfo(null);
     setPendingReq(null);
+  }
+
+  // Maintenance: the home page is closed. Show a calm "stay tuned" notice.
+  if (maintenance) {
+    return (
+      <div className="home">
+        <div className="home-overlay" />
+        <div className="home-card maintenance-card">
+          <div className="maintenance-emoji" aria-hidden>
+            🛠️
+          </div>
+          <h1 className="brand">We'll be right back</h1>
+          <p className="tagline">
+            We're improving the resource right now to make your walks even more beautiful.
+            Check back a little later — <strong>stay tuned</strong> 🌲
+          </p>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -192,8 +232,7 @@ export default function Home() {
         <div className="modal-backdrop" onClick={cancelDownload}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3>
-              Download{" "}
-              {downloadInfo.regions.length > 1 ? "maps" : "map"} for this route?
+              Download {downloadInfo.regions.length > 1 ? "maps" : "map"} for this route?
             </h3>
             <p>
               Your search area reaches into{" "}
@@ -208,9 +247,8 @@ export default function Home() {
               {downloadInfo.approxSizeMb > 0 && (
                 <> (about <strong>{downloadInfo.approxSizeMb} MB</strong> total)</>
               )}
-              . We only fetch what's missing — maps you've already downloaded are
-              reused, never fetched again. Each is a one-time download, cached for
-              instant searches afterwards.
+              . We only fetch what's missing — maps you've already downloaded are reused.
+              It's a one-time download, cached for instant searches afterwards.
             </p>
             {downloadInfo.regions.length > 0 && (
               <ul className="modal-regions">
@@ -224,9 +262,8 @@ export default function Home() {
             )}
             {downloadInfo.regions.length > 1 && (
               <p className="modal-hint">
-                Border areas like this span several map regions — that's why more
-                than one can be needed. A shorter route may stay within the maps you
-                already have.
+                Border areas like this span several map regions — that's why more than one
+                can be needed. A shorter route may stay within the maps you already have.
               </p>
             )}
             <div className="modal-actions">

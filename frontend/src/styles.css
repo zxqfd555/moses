@@ -446,6 +446,11 @@ button.primary:disabled {
   background: white;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
   flex-wrap: wrap;
+  /* Lift the whole bar into a stacking context above the Leaflet map below it
+     (Leaflet panes/controls climb to ~1000), so the Share popover isn't hidden
+     under the map tiles. */
+  position: relative;
+  z-index: 1100;
 }
 .route-page-stats {
   font-size: 0.9rem;
@@ -551,4 +556,306 @@ button.secondary:hover {
 }
 .modal-actions button {
   flex: 1;
+}
+
+/* ------------------------------ Share ------------------------------------- */
+.share-wrap {
+  position: relative;
+  display: inline-block;
+}
+.share-btn {
+  font: inherit;
+  font-weight: 600;
+  color: var(--green-dark);
+  background: white;
+  border: 1px solid #d6e0d8;
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.share-btn:hover {
+  background: #f0f7f1;
+}
+.share-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  padding: 6px;
+  background: white;
+  border: 1px solid #e0e8e1;
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.share-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  background: none;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.share-menu button:hover {
+  background: #f0f7f1;
+}
+.share-menu button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.share-toast {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 1200;
+  white-space: nowrap;
+  padding: 8px 14px;
+  font-size: 0.85rem;
+  color: white;
+  background: var(--green-dark);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+/* --------------------------- Error notice --------------------------------- */
+.error-notice {
+  max-width: 460px;
+  margin: 40px auto;
+  padding: 28px 24px;
+  text-align: center;
+  background: var(--paper);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.error-emoji {
+  font-size: 3rem;
+  line-height: 1;
+  margin-bottom: 10px;
+}
+.error-notice h2 {
+  margin: 0 0 8px;
+  color: var(--green-dark);
+}
+.error-notice p {
+  margin: 0 0 18px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.error-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.error-actions button {
+  flex: 0 1 auto;
+  width: auto;
+  padding: 12px 20px;
+}
+/* On the dark "searching" background the card stays light and readable. */
+.searching .error-notice {
+  color: var(--ink);
+}
+
+/* --------------------------- Maintenance ---------------------------------- */
+.maintenance-card {
+  text-align: center;
+}
+.maintenance-emoji {
+  font-size: 3.4rem;
+  line-height: 1;
+  margin-bottom: 6px;
+}
+
+/* ------------------------------ Stats ------------------------------------- */
+.stats-page {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 28px 18px 56px;
+}
+.stats-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+.stats-header h1 {
+  margin: 0;
+  color: var(--green-dark);
+}
+.stats-header button {
+  width: auto;
+  padding: 8px 16px;
+  font-size: 0.9rem;
+}
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px;
+  margin-bottom: 28px;
+}
+.stat-card {
+  background: var(--paper);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 20px;
+}
+.stat-card h3 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.stat-big {
+  font-size: 2.6rem;
+  font-weight: 700;
+  color: var(--green-dark);
+  line-height: 1;
+}
+.stat-sub {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-bottom: 14px;
+}
+.stat-rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid #eef3ef;
+  font-size: 0.9rem;
+}
+.stat-rows span {
+  color: var(--muted);
+}
+.stat-starts {
+  background: var(--paper);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 20px 24px;
+}
+.stat-starts h2 {
+  margin: 0 0 12px;
+  font-size: 1.15rem;
+  color: var(--green-dark);
+}
+.starts-list {
+  margin: 0;
+  padding-left: 22px;
+}
+.starts-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid #eef3ef;
+}
+.starts-list li:first-child {
+  border-top: none;
+}
+.starts-list a {
+  color: var(--green-dark);
+  font-weight: 600;
+  text-decoration: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.starts-list a:hover {
+  text-decoration: underline;
+}
+.starts-count {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* ----------------------------- Responsive --------------------------------- */
+/* Tablet and below. */
+@media (max-width: 720px) {
+  .results,
+  .stats-page {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .route-list {
+    grid-template-columns: 1fr;
+  }
+  .stats-header {
+    flex-wrap: wrap;
+  }
+}
+
+/* Phones. */
+@media (max-width: 520px) {
+  .home-card {
+    width: 100%;
+    padding: 22px 18px 20px;
+    border-radius: 14px;
+  }
+  .brand {
+    font-size: 2rem;
+  }
+  /* Stack the length inputs so each stays tappable. */
+  .length-row {
+    flex-wrap: wrap;
+  }
+  .length-row .length-field {
+    flex: 1 1 calc(50% - 6px);
+    min-width: calc(50% - 6px);
+  }
+
+  /* The route page top bar becomes a vertical stack. */
+  .route-page-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .route-page-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .route-page-actions a {
+    margin-left: 0;
+  }
+  /* The share menu, anchored right, could overflow a narrow screen — let it
+     align to the left edge of its trigger instead. */
+  .share-menu,
+  .share-toast {
+    right: auto;
+    left: 0;
+  }
+
+  .results-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .stat-big {
+    font-size: 2.2rem;
+  }
+  .error-actions {
+    flex-direction: column;
+  }
+  .error-actions button {
+    width: 100%;
+  }
+}
+
+/* Make the whole UI honour the mobile viewport height and avoid zoom-on-focus
+   on iOS (which triggers when an input's font-size is below 16px). */
+@media (max-width: 520px) {
+  .place-input input,
+  .length-field input,
+  .length-field select {
+    font-size: 16px;
+  }
 }
