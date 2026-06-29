@@ -6,6 +6,7 @@
 #include <limits>
 #include <numeric>
 #include <queue>
+#include <unordered_set>
 #include <utility>
 
 namespace NMoses {
@@ -316,6 +317,33 @@ namespace NMoses {
         // Optionally strip no-POI dead-end tails before baking the graph.
         std::vector<TGeoPoint> locations = Locations;
         std::vector<std::pair<uint32_t, TGraphEdge>> pendingEdges = PendingEdges;
+
+        // Dedup exact-duplicate directed edges. Self-contained tiling stores a way in
+        // every tile it crosses, so a boundary way loaded from two adjacent tiles yields
+        // the same (from, to, kind, attrs) edge twice; keep the first occurrence. Parallel
+        // edges from genuinely different ways (differing kind/attrs) are preserved. With
+        // one-copy data (small fixtures) there are no duplicates, so this is a no-op.
+        {
+            const auto edgeKey = [](uint32_t from, const TGraphEdge& e) -> uint64_t {
+                const uint64_t a = static_cast<uint64_t>(from) & 0xFFFFFFFull;  // 28 bits
+                const uint64_t b = static_cast<uint64_t>(e.To) & 0xFFFFFFFull;  // 28 bits
+                const uint64_t k = static_cast<uint64_t>(e.Kind) & 0x3ull;
+                const uint64_t attr = (e.Attrs.AlongWater ? 1u : 0u) | (e.Attrs.InPark ? 2u : 0u) |
+                                      (e.Attrs.InForest ? 4u : 0u);
+                return (a << 36) | (b << 8) | (k << 3) | attr;
+            };
+            std::unordered_set<uint64_t> seen;
+            seen.reserve(pendingEdges.size());
+            std::vector<std::pair<uint32_t, TGraphEdge>> deduped;
+            deduped.reserve(pendingEdges.size());
+            for (const auto& pe : pendingEdges) {
+                if (seen.insert(edgeKey(pe.first, pe.second)).second) {
+                    deduped.push_back(pe);
+                }
+            }
+            pendingEdges.swap(deduped);
+        }
+
         if (pruneDeadEnds) {
             PruneNoPoiDeadEnds(locations, pendingEdges, PoiList, 80.0);
         }
@@ -388,41 +416,48 @@ namespace NMoses {
         }
 
         // --- Per-edge POI attachments (graph POIs only) ---
-        // For each scored POI, find the DIRECTED edges whose segment passes within the visit
-        // radius and store the projection (T, dist), computed with the SAME ProjectOntoSegment
-        // the scorer uses. The scorer then unions these along a route's edges instead of
-        // scanning the whole polyline per POI (extra places, added per search, stay on the
-        // old grid path). A POI within `radius` of an edge sits within radius+maxEdgeLen of an
-        // endpoint, so a node-grid ring that size catches every candidate edge — no misses.
+        // For each DIRECTED edge, find scored POIs whose projection onto its segment is
+        // within the visit radius and store (T, dist), computed with the SAME
+        // ProjectOntoSegment the scorer uses. Edge-centric with a POI grid: each edge
+        // only scans POIs in the grid cells its segment's bbox (+radius) spans — so one
+        // unusually long segment no longer inflates the search for every POI (the old
+        // POI-centric scan used a global maxEdgeLen reach, which was O(POIs x huge block)
+        // and dominated graph build). Records are sorted by (edge, gi) before scatter so
+        // each edge's attachments stay in gi order — bit-identical to the old scan.
         if (poiAttachRadiusMeters > 0.0 && !g.PoiList.empty() && !g.Edges.empty()) {
-            float maxEdgeLen = 0.0f;
-            for (const TGraphEdge& e : g.Edges) {
-                maxEdgeLen = std::max(maxEdgeLen, e.LengthMeters);
-            }
-            const double cellMeters = gridCellDeg * METERS_PER_DEG_LAT;
-            const int reach = std::max(
-                1, static_cast<int>(std::ceil((poiAttachRadiusMeters + maxEdgeLen) / cellMeters)));
-
-            // Collect flat (edge index, attach) records, then group into the CSR — avoids
-            // allocating an empty vector per edge on a multi-million-edge graph.
-            std::vector<std::pair<uint32_t, TPoiAttach>> records;
+            std::unordered_map<int64_t, std::vector<uint32_t>> poiCells;
             for (uint32_t gi = 0; gi < g.PoiList.size(); ++gi) {
-                const TGeoPoint& poi = g.PoiList[gi].Location;
-                const int32_t cx = static_cast<int32_t>(std::floor(poi.Lon / gridCellDeg));
-                const int32_t cy = static_cast<int32_t>(std::floor(poi.Lat / gridCellDeg));
-                for (int dy = -reach; dy <= reach; ++dy) {
-                    for (int dx = -reach; dx <= reach; ++dx) {
-                        auto it = g.Grid.find(g.CellKey(cx + dx, cy + dy));
-                        if (it == g.Grid.end()) {
-                            continue;
-                        }
-                        for (uint32_t from : it->second) {
-                            const TGeoPoint& a = g.Locations[from];
-                            const double mPerLon = MetersPerLon(a.Lat);
-                            for (uint32_t ei = g.EdgeOffsets[from]; ei < g.EdgeOffsets[from + 1];
-                                 ++ei) {
-                                const TGeoPoint& b = g.Locations[g.Edges[ei].To];
-                                const TSegmentProjection pr = ProjectOntoSegment(poi, a, b, mPerLon);
+                const TGeoPoint& p = g.PoiList[gi].Location;
+                const int32_t cx = static_cast<int32_t>(std::floor(p.Lon / gridCellDeg));
+                const int32_t cy = static_cast<int32_t>(std::floor(p.Lat / gridCellDeg));
+                poiCells[g.CellKey(cx, cy)].push_back(gi);
+            }
+            const double radLat = poiAttachRadiusMeters / METERS_PER_DEG_LAT;
+
+            std::vector<std::pair<uint32_t, TPoiAttach>> records;
+            for (uint32_t from = 0; from < nodeCount; ++from) {
+                const TGeoPoint& a = g.Locations[from];
+                const double mPerLon = MetersPerLon(a.Lat);
+                const double radLon = poiAttachRadiusMeters / std::max(1.0, mPerLon);
+                for (uint32_t ei = g.EdgeOffsets[from]; ei < g.EdgeOffsets[from + 1]; ++ei) {
+                    const TGeoPoint& b = g.Locations[g.Edges[ei].To];
+                    const int32_t cx0 =
+                        static_cast<int32_t>(std::floor((std::min(a.Lon, b.Lon) - radLon) / gridCellDeg));
+                    const int32_t cx1 =
+                        static_cast<int32_t>(std::floor((std::max(a.Lon, b.Lon) + radLon) / gridCellDeg));
+                    const int32_t cy0 =
+                        static_cast<int32_t>(std::floor((std::min(a.Lat, b.Lat) - radLat) / gridCellDeg));
+                    const int32_t cy1 =
+                        static_cast<int32_t>(std::floor((std::max(a.Lat, b.Lat) + radLat) / gridCellDeg));
+                    for (int32_t cx = cx0; cx <= cx1; ++cx) {
+                        for (int32_t cy = cy0; cy <= cy1; ++cy) {
+                            auto it = poiCells.find(g.CellKey(cx, cy));
+                            if (it == poiCells.end()) {
+                                continue;
+                            }
+                            for (uint32_t gi : it->second) {
+                                const TSegmentProjection pr =
+                                    ProjectOntoSegment(g.PoiList[gi].Location, a, b, mPerLon);
                                 if (pr.DistanceMeters <= poiAttachRadiusMeters) {
                                     records.push_back({ei, {gi, pr.T, pr.DistanceMeters}});
                                 }
@@ -431,6 +466,10 @@ namespace NMoses {
                     }
                 }
             }
+            // Same per-edge order the old POI-centric scan produced (gi ascending).
+            std::sort(records.begin(), records.end(), [](const auto& x, const auto& y) {
+                return x.first != y.first ? x.first < y.first : x.second.Gi < y.second.Gi;
+            });
             // CSR: count per edge, prefix-sum offsets, scatter (preserves gi order per edge).
             for (const auto& [ei, at] : records) {
                 ++g.Edges[ei].PoiAttachCount;

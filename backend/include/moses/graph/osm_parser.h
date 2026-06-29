@@ -1,7 +1,10 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -43,8 +46,18 @@ namespace NMoses {
     class TOsmParser {
     public:
         // Feed one Overpass `out geom` JSON document (one tile). May be called many
-        // times before Build().
+        // times before Build(). Parses + classifies the raw OSM elements.
         void AddOverpassJson(const nlohmann::json& root);
+
+        // Pre-classified binary tile format (the pack uses this instead of JSON to skip
+        // both JSON parsing AND tag re-classification at search time — the dominant cost
+        // on dense areas). SerializeState writes the classified elements accumulated so
+        // far as a flat little-endian blob; AddBinaryTile appends the elements from such
+        // a blob produced by SerializeState (the prep classifies once and stores it; a
+        // search just deserializes typed records — no DOM, no tag compares). A malformed
+        // or empty blob adds nothing. Little-endian; tiles are a local cache.
+        std::string SerializeState() const;
+        void AddBinaryTile(std::string_view blob);
 
         // Bake the accumulated data into an immutable graph.
         //

@@ -37,8 +37,9 @@ import sys
 import time
 import urllib.request
 
-# Fixed test set: Île-de-France stations, 7–21 km loops. Coordinates resolved once
-# via the geocoder and frozen here so the baseline is stable.
+# Fixed test set: 7–21 km loops. Île-de-France stations PLUS railway stations across
+# France (so the full-France pack's coverage is exercised, not just the IdF suburbs).
+# Coordinates frozen here so the baseline is stable.
 QUERIES = [
     {"name": "Saint-Rémy-lès-Chevreuse", "start": [48.7027301, 2.0709126]},
     {"name": "Gif-sur-Yvette RER",       "start": [48.6983128, 2.1367168]},
@@ -51,6 +52,11 @@ QUERIES = [
     {"name": "Étampes gare",             "start": [48.4368720, 2.1604064]},
     {"name": "Cergy Préfecture RER",     "start": [49.0359846, 2.0803474]},
     {"name": "Combs-la-Ville gare",      "start": [48.6682517, 2.5479684]},
+    # Across France — exercise the full-France pack beyond the Paris region.
+    {"name": "Marseille-Saint-Charles",  "start": [43.3027500, 5.3805000]},
+    {"name": "Lyon Part-Dieu",           "start": [45.7605700, 4.8593500]},
+    {"name": "Clermont-Ferrand gare",    "start": [45.7699800, 3.1018300]},
+    {"name": "Étretat (seafront)",       "start": [49.7073000, 0.2047000]},
 ]
 # MAX_SOLVE must match the server's MaxSolveSecondsCap (job_worker.h): the server hard-
 # caps a solve there regardless of the requested budget, so a query that runs to the cap

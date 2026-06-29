@@ -36,6 +36,12 @@ namespace NMoses {
         const TRegion* RegionForPoint(const TGeoPoint& point) const;
         const TRegion* RegionForTile(const TTile& tile, double tileSizeDeg) const;
 
+        // Every tile whose centre lies inside the named region's coverage polygon.
+        // Empty if the name is unknown. Used to pre-generate a whole region's tiles
+        // ahead of time (offline prep). Matched by exact Geofabrik id (e.g.
+        // "ile-de-france", "france").
+        std::vector<TTile> TilesCovering(const std::string& regionName, double tileSizeDeg) const;
+
     private:
         struct TEntry {
             TRegion Region;

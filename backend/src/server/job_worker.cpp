@@ -189,6 +189,11 @@ namespace NMoses {
         };
 
         // --- Prepare: download tiles and build the graph (NOT timed) ---
+        using TStageClock = std::chrono::steady_clock;
+        const auto stageMs = [](TStageClock::time_point a, TStageClock::time_point b) {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(b - a).count();
+        };
+        const auto stReq0 = TStageClock::now();
         setState("preparing");
         const std::vector<TTile> tiles =
             RegionTiles(request, Config.TileSizeDeg, Config.RegionMarginMeters);
@@ -245,6 +250,7 @@ namespace NMoses {
         });
 
         // Download/extract whatever is missing, reporting progress to storage.
+        const auto stTiles = TStageClock::now();
         source->PrepareTiles(tiles, [&](size_t prepared, size_t total) {
             if (prepared % 4 == 0 || prepared == total) {
                 // The download (if any) is done by the time tiles are extracted.
@@ -253,13 +259,22 @@ namespace NMoses {
                 Storage.SetValue("jobs", token, doc);
             }
         });
+        const auto stPrepare = TStageClock::now();
 
         TOsmParser parser;
         parser.PruneDeadEnds = Config.PruneDeadEnds;  // drop no-POI dead-end tails
         for (const TTile& tile : tiles) {
-            parser.AddOverpassJson(source->FetchTile(tile));
+            // Prefer the pre-classified binary tile (pack) — deserialize typed records,
+            // no JSON parse / tag re-classification. Fall back to JSON (per-file/overpass).
+            if (auto binary = source->FetchTileBinary(tile)) {
+                parser.AddBinaryTile(*binary);
+            } else {
+                parser.AddOverpassJson(source->FetchTile(tile));
+            }
         }
+        const auto stFetch = TStageClock::now();
         const TGraph graph = parser.Build();
+        const auto stBuild = TStageClock::now();
         spdlog::info("job {}: graph has {} nodes / {} edges", token, graph.NodeCount(),
                      graph.EdgeCount());
         doc["debug"]["graphNodes"] = graph.NodeCount();
@@ -289,7 +304,9 @@ namespace NMoses {
             return;
         }
         // Snap endpoints to routable, connected nodes (avoiding isolated fragments).
+        const auto stSnap0 = TStageClock::now();
         const TGraph::TEndpointSnap snap = graph.SnapEndpoints(request.Start, request.End, 2000.0);
+        const auto stSnap = TStageClock::now();
         doc["debug"]["startSnapped"] = snap.StartFound;
         doc["debug"]["endSnapped"] = snap.EndFound;
         doc["debug"]["startGoalConnected"] = snap.Connected;
@@ -332,6 +349,7 @@ namespace NMoses {
         // How long solving actually took — lets the user see if it finished before
         // the time limit (so raising the limit wouldn't help for this query).
         const int64_t solveMs = budget.Elapsed().count();
+        const auto stSolve = TStageClock::now();
         // Capture before SelectDistinctRoutes moves the candidate list out.
         const size_t candidatesFound = search.Candidates.size();
 
@@ -369,6 +387,7 @@ namespace NMoses {
             elevation.FillRouteElevation(route);
             routesJson.push_back(route);
         }
+        const auto stPost = TStageClock::now();
 
         doc["state"] = "done";
         doc["routes"] = routesJson;
@@ -401,7 +420,14 @@ namespace NMoses {
         doc["debug"]["outcome"] = routesJson.empty() ? "no distinct routes" : "ok";
         doc["debug"]["finishedAt"] = static_cast<int64_t>(std::time(nullptr));
         Storage.SetValue("jobs", token, doc);
+        const auto stStore = TStageClock::now();
         spdlog::info("job {}: done, {} distinct routes (explored {})", token, routesJson.size(),
                      search.NodesExplored);
+        spdlog::info(
+            "job {}: STAGES(ms) tiles={} prepare(cache)={} fetch+parse={} graphBuild={} snap={} "
+            "solve={} post(dedup+elev)={} store={} | TOTAL req->resp={}",
+            token, stageMs(stReq0, stTiles), stageMs(stTiles, stPrepare), stageMs(stPrepare, stFetch),
+            stageMs(stFetch, stBuild), stageMs(stSnap0, stSnap), stageMs(stSnap, stSolve),
+            stageMs(stSolve, stPost), stageMs(stPost, stStore), stageMs(stReq0, stStore));
     }
 } // namespace NMoses

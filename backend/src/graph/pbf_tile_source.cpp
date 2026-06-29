@@ -1,6 +1,8 @@
 #include "moses/graph/pbf_tile_source.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <filesystem>
 #include <sstream>
@@ -23,6 +25,7 @@
 #include <osmium/tags/tags_filter.hpp>
 #include <osmium/visitor.hpp>
 
+#include "moses/graph/osm_parser.h"
 #include "moses/graph/regions.h"
 
 namespace NMoses {
@@ -30,10 +33,55 @@ namespace NMoses {
         // Per-tile cache version. Bump when TileFromPbf changes what it extracts;
         // re-tiling is local and cheap, so NO re-download is ever needed.
         // v2: also extracts forest/park multipolygon RELATIONS (not just closed ways).
-        constexpr int PBF_TILE_VERSION = 2;
+        // v3: self-contained — every way emitted into ALL tiles it touches, so a pre-baked
+        //     pack/tile is complete at search-zone edges (routes bit-identical to a fresh
+        //     per-footprint tiling). The graph builder dedups the duplicate boundary edges.
+        //     The per-search graph build (the real cost) was made ~3x faster separately
+        //     (ring spatial index + edge-centric POI attach in osm_parser/graph.cpp).
+        // v6: the PACK stores PRE-CLASSIFIED BINARY tiles (TOsmParser::SerializeState),
+        //     not JSON — a search deserializes typed records, skipping JSON parse AND tag
+        //     re-classification (was ~67% of req->resp on dense Paris). Per-file cache
+        //     stays JSON. Same self-contained tiling as v3, so routes are unchanged.
+        constexpr int PBF_TILE_VERSION = 6;
+
+        // Version stamp for a packed tile: folds the tile-cache version AND the tile
+        // size, so a pack built at one size never serves stale slices at another.
+        int PackVersion(double tileSizeDeg) {
+            return PBF_TILE_VERSION * 100000 + static_cast<int>(tileSizeDeg * 1000 + 0.5);
+        }
 
         int64_t TileKey(const TTile& tile) {
             return (static_cast<int64_t>(tile.X) << 32) ^ static_cast<uint32_t>(tile.Y);
+        }
+
+        // How many tiles to hold in RAM per libosmium pass. A whole region in one pass
+        // can need many GB (all its tiles' elements at once); persisting in batches
+        // bounds memory at the cost of re-reading the extract once per batch. Normal
+        // search zones are far smaller than this, so they stay one pass (unchanged).
+        size_t PrepareBatchSize() {
+            if (const char* v = std::getenv("MOSES_PREPARE_BATCH"); v && *v) {
+                const long n = std::strtol(v, nullptr, 10);
+                if (n > 0) {
+                    return static_cast<size_t>(n);
+                }
+            }
+            return 96;
+        }
+
+        // Cap on the size of an extract we will auto-download + tile (MB). libosmium
+        // holds the WHOLE extract's node index in RAM, so tiling a giant parent extract
+        // (france-latest 4.8 GB, britain-and-ireland 6 GB, europe 33 GB) — pulled in by a
+        // coastal/border/overseas tile that no small sub-region covers — OOMs a small box
+        // and wastes a multi-GB download. Applies at BOTH prep and search: a tile that
+        // only a too-big extract covers is left empty (the route uses the land tiles that
+        // ARE present). Every French région is < 600 MB, so this never blocks a real land
+        // search; it only stops the catastrophic parent downloads. 0 disables the cap.
+        constexpr int64_t kDefaultMaxExtractMb = 1500;
+        int64_t PrepareMaxExtractMb() {
+            if (const char* v = std::getenv("MOSES_PREPARE_MAX_EXTRACT_MB"); v && *v) {
+                return static_cast<int64_t>(std::strtoll(v, nullptr, 10));  // 0 = unlimited
+            }
+            return kDefaultMaxExtractMb;
         }
 
         nlohmann::json EmptyTile() {
@@ -60,30 +108,31 @@ namespace NMoses {
             return j;
         }
 
-        // Emit one Overpass-shaped "way" (full geometry, once) into the tile that owns
-        // its first vertex. Shared by raw ways and by assembled multipolygon rings, so
-        // both reach the parser the same way. No-op if no vertex lands in a needed tile.
-        void EmitWay(std::unordered_map<int64_t, nlohmann::json>& buckets,
-                     const std::unordered_set<int64_t>& needed, double tileSize,
-                     const nlohmann::json& tags, const std::vector<TGeoPoint>& geom) {
+        // Self-contained tiling: emit a way WHOLE into EVERY tile (in `persist`) any of
+        // its vertices falls into, so a search sees every way touching its loaded tiles
+        // regardless of how the world was tiled (a pre-baked pack is complete at search-
+        // zone edges). A boundary way then appears in two loaded tiles; the graph builder
+        // dedups the duplicate edges. Batch-safe: each tile belongs to one batch, so a way
+        // spanning batches is written into each batch's tiles independently.
+        void EmitWayMultiTile(std::unordered_map<int64_t, nlohmann::json>& buckets,
+                              const std::unordered_set<int64_t>& persist, double tileSize,
+                              const nlohmann::json& tags, const std::vector<TGeoPoint>& geom) {
             nlohmann::json geometry = nlohmann::json::array();
-            int64_t ownerKey = 0;
-            bool haveOwner = false;
+            std::vector<int64_t> touched;  // distinct persist tiles this way enters
             for (const TGeoPoint& p : geom) {
                 geometry.push_back({{"lat", p.Lat}, {"lon", p.Lon}});
-                if (!haveOwner) {
-                    const int64_t key = TileKey(TileOf(p, tileSize));
-                    if (needed.count(key) != 0) {
-                        ownerKey = key;
-                        haveOwner = true;
-                    }
+                const int64_t key = TileKey(TileOf(p, tileSize));
+                if (persist.count(key) != 0 &&
+                    std::find(touched.begin(), touched.end(), key) == touched.end()) {
+                    touched.push_back(key);
                 }
             }
-            if (!haveOwner || geometry.empty()) {
+            if (geometry.empty() || touched.empty()) {
                 return;
             }
-            buckets[ownerKey].push_back(
-                {{"type", "way"}, {"tags", tags}, {"geometry", std::move(geometry)}});
+            for (const int64_t key : touched) {
+                buckets[key].push_back({{"type", "way"}, {"tags", tags}, {"geometry", geometry}});
+            }
         }
     } // namespace
 
@@ -93,6 +142,9 @@ namespace NMoses {
         , TileSizeDeg(tileSizeDeg)
         , Regions(GetRegionIndex(http, CacheDir))
     {
+        if (const char* packPath = std::getenv("MOSES_TILE_PACK"); packPath && *packPath) {
+            Pack = GetTilePack(packPath);
+        }
     }
 
     std::string TPbfTileSource::TileCachePath(const TTile& tile) const {
@@ -107,6 +159,9 @@ namespace NMoses {
     }
 
     bool TPbfTileSource::IsCached(const TTile& tile) const {
+        if (Pack) {
+            return Pack->Has(tile.X, tile.Y, PackVersion(TileSizeDeg));
+        }
         return std::filesystem::exists(TileCachePath(tile));
     }
 
@@ -115,6 +170,14 @@ namespace NMoses {
     }
 
     nlohmann::json TPbfTileSource::FetchTile(const TTile& tile) {
+        if (Pack) {
+            const std::string bytes = Pack->Read(tile.X, tile.Y, PackVersion(TileSizeDeg));
+            if (bytes.empty()) {
+                return EmptyTile();  // absent, or stored empty
+            }
+            nlohmann::json j = nlohmann::json::parse(bytes, nullptr, false);
+            return j.is_discarded() ? EmptyTile() : j;
+        }
         const std::string path = TileCachePath(tile);
         if (!std::filesystem::exists(path)) {
             return EmptyTile();
@@ -128,6 +191,15 @@ namespace NMoses {
             spdlog::warn("pbf: corrupt tile cache {}: {}", path, e.what());
             return EmptyTile();
         }
+    }
+
+    std::optional<std::string> TPbfTileSource::FetchTileBinary(const TTile& tile) {
+        if (!Pack) {
+            return std::nullopt;  // per-file cache is JSON — caller uses FetchTile
+        }
+        // Pack blobs are the pre-classified binary tile (see TOsmParser::SerializeState).
+        // "" means absent; AddBinaryTile treats it as an empty tile.
+        return Pack->Read(tile.X, tile.Y, PackVersion(TileSizeDeg));
     }
 
     std::string TPbfTileSource::EnsureExtract(const std::string& regionName, const std::string& url) {
@@ -167,21 +239,23 @@ namespace NMoses {
         return path;
     }
 
-    void TPbfTileSource::TileFromPbf(const std::string& pbfPath, const std::vector<TTile>& neededTiles,
-                                     const TProgress& progress, size_t& done, size_t total) {
-        std::unordered_set<int64_t> neededSet;
-        neededSet.reserve(neededTiles.size() * 2);
-        for (const TTile& t : neededTiles) {
-            neededSet.insert(TileKey(t));
+    void TPbfTileSource::TileFromPbf(const std::string& pbfPath,
+                                     const std::vector<TTile>& persistTiles, const TProgress& progress,
+                                     size_t& done, size_t total) {
+        std::unordered_set<int64_t> persistSet;
+        persistSet.reserve(persistTiles.size() * 2);
+        for (const TTile& t : persistTiles) {
+            persistSet.insert(TileKey(t));
         }
 
-        // Accumulate Overpass-shaped elements per needed tile.
+        // Accumulate Overpass-shaped elements per persisted tile (memory is bounded to
+        // the current batch, not the whole region).
         std::unordered_map<int64_t, nlohmann::json> buckets;
 
         const double tileSize = TileSizeDeg;
 
         struct THandler : osmium::handler::Handler {
-            std::unordered_set<int64_t>* Needed;
+            std::unordered_set<int64_t>* Persist;
             std::unordered_map<int64_t, nlohmann::json>* Buckets;
             double TileSize;
 
@@ -191,8 +265,8 @@ namespace NMoses {
                 }
                 const TGeoPoint loc{n.location().lat(), n.location().lon()};
                 const int64_t key = TileKey(TileOf(loc, TileSize));
-                if (!Needed->count(key)) {
-                    return;
+                if (!Persist->count(key)) {
+                    return;  // node's own tile isn't in this batch
                 }
                 nlohmann::json el{{"type", "node"}, {"lat", loc.Lat}, {"lon", loc.Lon},
                                   {"tags", TagsToJson(n.tags())}};
@@ -203,8 +277,6 @@ namespace NMoses {
                 if (!RelevantWay(w.tags())) {
                     return;
                 }
-                // Owning tile = first node in a needed tile (set inside EmitWay); the
-                // whole geometry is emitted once and reconstructed when all tiles load.
                 std::vector<TGeoPoint> geom;
                 geom.reserve(w.nodes().size());
                 for (const auto& nodeRef : w.nodes()) {
@@ -212,12 +284,12 @@ namespace NMoses {
                         geom.push_back({nodeRef.location().lat(), nodeRef.location().lon()});
                     }
                 }
-                EmitWay(*Buckets, *Needed, TileSize, TagsToJson(w.tags()), geom);
+                EmitWayMultiTile(*Buckets, *Persist, TileSize, TagsToJson(w.tags()), geom);
             }
         };
 
         THandler handler;
-        handler.Needed = &neededSet;
+        handler.Persist = &persistSet;
         handler.Buckets = &buckets;
         handler.TileSize = tileSize;
 
@@ -266,7 +338,7 @@ namespace NMoses {
                                     geom.push_back({nr.location().lat(), nr.location().lon()});
                                 }
                             }
-                            EmitWay(buckets, neededSet, tileSize, tags, geom);
+                            EmitWayMultiTile(buckets, persistSet, tileSize, tags, geom);
                         }
                     }
                 }));
@@ -276,14 +348,23 @@ namespace NMoses {
             // Fall through: still write empty tiles so we don't loop forever.
         }
 
-        // Persist every needed tile (even empty ones) so they count as prepared.
-        for (const TTile& tile : neededTiles) {
+        // Persist every batch tile (even empty ones) so they count as prepared.
+        for (const TTile& tile : persistTiles) {
             nlohmann::json doc;
             auto it = buckets.find(TileKey(tile));
             doc["elements"] = (it != buckets.end()) ? it->second : nlohmann::json::array();
             try {
-                std::ofstream out(TileCachePath(tile));
-                out << doc.dump();
+                if (Pack) {
+                    // Pre-classify the tile ONCE here (prep) and store the compact binary,
+                    // so a search just deserializes typed records — no JSON parse, no tag
+                    // re-classification (the dominant per-search cost on dense areas).
+                    TOsmParser classifier;
+                    classifier.AddOverpassJson(doc);
+                    Pack->Append(tile.X, tile.Y, PackVersion(TileSizeDeg), classifier.SerializeState());
+                } else {
+                    std::ofstream out(TileCachePath(tile));
+                    out << doc.dump();
+                }
             } catch (const std::exception& e) {
                 spdlog::warn("pbf: cannot write tile cache: {}", e.what());
             }
@@ -336,7 +417,38 @@ namespace NMoses {
         size_t done = 0;
         const size_t total = missing.size();
 
+        const int64_t maxExtractMb = PrepareMaxExtractMb();
         for (auto& [name, regionTiles] : byRegion) {
+            // Skip extracts above the prep cap (too big to tile in RAM here). Use the
+            // on-disk size if already downloaded, else a cheap HEAD — so a giant extract
+            // is never even downloaded.
+            if (maxExtractMb > 0) {
+                int64_t sizeMb = -1;
+                const std::string existing = ExtractPath(name);
+                if (std::filesystem::exists(existing)) {
+                    std::error_code ec;
+                    const auto bytes = std::filesystem::file_size(existing, ec);
+                    if (!ec) {
+                        sizeMb = static_cast<int64_t>(bytes / (1024 * 1024));
+                    }
+                } else {
+                    const long long bytes = Http.ContentLength(regionUrl[name]);
+                    if (bytes > 0) {
+                        sizeMb = static_cast<int64_t>(bytes / (1024 * 1024));
+                    }
+                }
+                if (sizeMb > maxExtractMb) {
+                    spdlog::warn("pbf: skipping region '{}' ({} MB > {} MB cap): {} tile(s) not "
+                                 "prepared (near a border; needs a smaller extract)",
+                                 name, sizeMb, maxExtractMb, regionTiles.size());
+                    done += regionTiles.size();
+                    if (progress) {
+                        progress(done, total);
+                    }
+                    continue;
+                }
+            }
+
             const std::string pbfPath = EnsureExtract(name, regionUrl[name]);
             if (pbfPath.empty()) {
                 // Download failed. Do NOT cache empty tiles: the failure is usually
@@ -349,7 +461,16 @@ namespace NMoses {
                 }
                 continue;
             }
-            TileFromPbf(pbfPath, regionTiles, progress, done, total);
+            // Persist in batches to bound memory (ways are self-contained, so batching
+            // does not change the result). One batch when the group is small.
+            const size_t batchSize = PrepareBatchSize();
+            for (size_t i = 0; i < regionTiles.size(); i += batchSize) {
+                const std::vector<TTile> batch(
+                    regionTiles.begin() + static_cast<std::ptrdiff_t>(i),
+                    regionTiles.begin() +
+                        static_cast<std::ptrdiff_t>(std::min(i + batchSize, regionTiles.size())));
+                TileFromPbf(pbfPath, batch, progress, done, total);
+            }
         }
 
         // Orphan tiles (outside every known region) are NOT cached. Caching them as
@@ -360,5 +481,17 @@ namespace NMoses {
             done += orphanTiles.size();
             progress(done, total);
         }
+    }
+
+    size_t TPbfTileSource::PrepareRegion(const std::string& regionName, const TProgress& progress) {
+        const std::vector<TTile> tiles = Regions.TilesCovering(regionName, TileSizeDeg);
+        if (tiles.empty()) {
+            spdlog::error("pbf: region '{}' has no coverage in the Geofabrik index", regionName);
+            return 0;
+        }
+        spdlog::info("pbf: preparing {} tiles for region '{}' ({})", tiles.size(), regionName,
+                     Pack ? "packed" : "per-file");
+        PrepareTiles(tiles, progress);
+        return tiles.size();
     }
 } // namespace NMoses

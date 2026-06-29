@@ -201,6 +201,46 @@ namespace NMoses {
         return RegionForPoint(TGeoPoint{(b.MinLat + b.MaxLat) / 2.0, (b.MinLon + b.MaxLon) / 2.0});
     }
 
+    std::vector<TTile> TRegionIndex::TilesCovering(const std::string& regionName,
+                                                   double tileSizeDeg) const {
+        std::vector<TTile> tiles;
+        const TEntry* match = nullptr;
+        for (const TEntry& entry : Regions) {
+            if (entry.Region.Name == regionName) {
+                match = &entry;
+                break;
+            }
+        }
+        if (!match) {
+            return tiles;
+        }
+        // Walk the region's bounding-box grid, keeping a tile if it OVERLAPS the
+        // (multi)polygon — tested by its centre or any of its four corners. Centre-only
+        // would drop boundary tiles whose centre sits just outside the polygon while
+        // they still hold real data (Geofabrik extracts buffer past the polygon), which
+        // a search near the region edge needs. Fully-outside tiles (sea/foreign) are
+        // still skipped, so we don't bloat the pack.
+        for (const TTile& tile : TilesForBox(match->Bounds, tileSizeDeg)) {
+            const TBoundingBox b = TileBounds(tile, tileSizeDeg);
+            const TGeoPoint probes[5] = {
+                {(b.MinLat + b.MaxLat) / 2.0, (b.MinLon + b.MaxLon) / 2.0},  // centre
+                {b.MinLat, b.MinLon}, {b.MinLat, b.MaxLon},
+                {b.MaxLat, b.MinLon}, {b.MaxLat, b.MaxLon},                  // corners
+            };
+            bool overlaps = false;
+            for (const TGeoPoint& p : probes) {
+                if (match->Contains(p)) {
+                    overlaps = true;
+                    break;
+                }
+            }
+            if (overlaps) {
+                tiles.push_back(tile);
+            }
+        }
+        return tiles;
+    }
+
     const TRegionIndex& GetRegionIndex(IHttpClient& http, const std::string& cacheDir) {
         // One parsed index per cache directory (shared in production, isolated per
         // temp dir in tests). Guarded so concurrent worker threads load it once.

@@ -9,11 +9,16 @@
 #   make debug     build the Debug configuration
 #   make test      build the tests under Debug + sanitizers and run them
 #   make clean     remove the build/ tree
+#   make prepare-france   one-time: download + tile the map into a packed store
+#                         (override: make prepare-france REGION=ile-de-france)
 
 SHELL := /bin/bash
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 JOBS ?= $(shell nproc)
+
+# Region to pre-tile for `make prepare-france` (any Geofabrik id; default all France).
+REGION ?= france
 
 # Compiler version. We use GCC 12 for canonical C++23 (g++ 11's libstdc++ is too
 # old). Install it once with:  sudo apt install g++-12
@@ -35,7 +40,7 @@ DEBUG_TOOLCHAIN := $(BUILD_DEBUG)/generators/conan_toolchain.cmake
 RELEASE_TOOLCHAIN := $(BUILD_RELEASE)/generators/conan_toolchain.cmake
 
 .DEFAULT_GOAL := build
-.PHONY: build run debug release test clean
+.PHONY: build run debug release test clean prepare-france
 
 build: release
 
@@ -61,6 +66,13 @@ test: $(DEBUG_TOOLCHAIN)
 
 clean:
 	rm -rf $(SRC_DIR)/build
+
+# One-time on a fresh server: build, then download + tile a region into a packed
+# binary store (maps_cache/<region>_pack.{dat,sqlite}). The server then runs with
+# MOSES_TILE_PACK pointed at it — no per-search download/extract/parse. The script
+# carries the resource notes and env knobs (MOSES_PREPARE_BATCH, etc.).
+prepare-france:
+	REGION=$(REGION) tools/prepare-france.sh
 
 # Conan install is re-run only when the recipe changes; it writes the toolchain
 # file and the CMake preset consumed above.

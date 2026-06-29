@@ -17,8 +17,11 @@ waterside paths, parks, etc. Target region: **Paris / Île-de-France**. Map data
 **Backend** (`cd backend`):
 - `make build` → release `moses_server`
 - `make run` → build + run (API on :8080)
-- `make test` → Debug + sanitizers (ASan/UBSan/LSan) + ctest. **102 tests, all passing.**
+- `make test` → Debug + sanitizers (ASan/UBSan/LSan) + ctest. **104 tests, all passing.**
 - `make debug` / `make clean`
+- `make prepare-france` → **one-time map prep** for a new server: download + tile a
+  region into a packed binary store (see "Deployment" below). `make prepare-france
+  REGION=ile-de-france` for a single region.
 
 **Frontend** (`cd frontend`):
 - `npm install` then `npm run dev` → http://localhost:5173 (Vite proxies `/api` → :8080)
@@ -30,6 +33,20 @@ waterside paths, parks, etc. Target region: **Paris / Île-de-France**. Map data
 (config/scoring.json), `MOSES_STATIC_DIR` (none), `MOSES_THREADS` (2),
 `MOSES_TILE_SOURCE` (`pbf` default | `overpass`), `MOSES_OVERPASS_ENDPOINT`,
 `MOSES_PRUNE_DEADENDS` (1 default; 0 disables no-POI dead-end stripping).
+- **`MOSES_TILE_PACK`** (default none): path PREFIX of a packed tile store
+  (`<prefix>.dat` + `<prefix>.sqlite`). When set, the server reads pre-tiled binary
+  tiles from the pack by seek (no download/extract/parse per search). This is the
+  production deployment mode — set it to the pack built by `make prepare-france`
+  (e.g. `MOSES_TILE_PACK=maps_cache/france_pack`). Unset → legacy per-tile JSON cache.
+- **`MOSES_PREPARE_BATCH`** (96): tiles held in RAM per libosmium pass during prep.
+  Lower (48/32) on a small-RAM box; higher is faster. Prep-only.
+- **`MOSES_PREPARE_MAX_EXTRACT_MB`** (1500): skip any Geofabrik extract bigger than
+  this (france-latest 4.8 GB, britain-and-ireland 6 GB, europe 33 GB) at BOTH prep and
+  search — so a coastal/border/overseas tile no extract under the cap covers is left
+  empty (route still builds from the land tiles) instead of triggering a multi-GB
+  download + OOM. Every French région is < 600 MB. 0 = unlimited.
+- **`MOSES_MAX_STOPS`** (4): max POIs ("anchor points") visited per route. 3 is
+  ~1.3% worse routes on average but 1.5–4.8× faster on completing searches (A/B knob).
 
 **Route regression harness** (`tools/route_regression.py`): runs a fixed set of
 IdF station loops (Saint-Rémy, Gif-sur-Yvette, Rambouillet, Bourg-la-Reine, Châtelet,
@@ -39,6 +56,33 @@ known-good build to set `tools/route_regression_baseline.json`, then run with no
 to check (exit 1 if any query degraded). Completing queries must stay bit-identical;
 budget-capped ones (dense urban) are compared by score and never hard-fail. Re-record
 on purpose whenever scoring changes (routes are then expected to move).
+
+## Deployment: preparing the map on a new server
+
+The map is NOT in the repo — each server builds its own offline tile pack once.
+
+1. Install the toolchain (see "Toolchain" below): `g++-12`, cmake, conan, ninja.
+2. `cd backend && make prepare-france` (or `tools/prepare-france.sh`). This builds the
+   server, downloads the needed Geofabrik `.osm.pbf` extracts once
+   (`maps_cache/extracts/`, ~6 GB), and tiles them into a **packed binary store**
+   `maps_cache/france_pack.{dat,sqlite}` (~5.6 GB, **2 inodes**). Pre-classified binary
+   tiles (no JSON) — a search reads them by `pread` with no download/extract/parse.
+   - One-time, safe to re-run (already-tiled tiles are skipped → resumes if interrupted).
+   - Knobs: `make prepare-france REGION=ile-de-france` for one region;
+     `MOSES_PREPARE_BATCH=48 make prepare-france` on a small-RAM box (the script
+     documents resources: ~6 GB net, ~12 GB disk incl. extracts, ~3-7 GB RAM/pass,
+     minutes-to-hours). Giant parent extracts are skipped automatically (the cap), so
+     coastal/border tiles are simply absent — routes still build from land tiles.
+3. Run the server pointed at the pack:
+   `MOSES_TILE_PACK=maps_cache/france_pack ./build/Release/moses_server`
+   (set the same `MOSES_TILE_PACK` in whatever service/systemd unit runs it).
+4. The `maps_cache/extracts/*.pbf` can be deleted after prep to reclaim disk (the pack
+   is self-contained); a future re-prep would re-download them.
+
+Refreshing the map (newer OSM data): delete the pack + extracts and re-run step 2.
+Changing what's *extracted/classified* in code bumps `PBF_TILE_VERSION`
+(`pbf_tile_source.cpp`) → the old pack is ignored and a re-prep is needed (binary tiles
+store classified results, not raw tags, so a re-parse alone no longer suffices).
 
 ## Toolchain (important)
 
@@ -156,6 +200,14 @@ alone is enough to diagnose a search after the fact (look it up in `moses.sqlite
 table `kv`, `tbl='jobs'`). The results page shows the request ID in its footer.
 
 ## Map data: PBF tile source (default)
+
+> **Production = the packed binary store** (`MOSES_TILE_PACK`, built by
+> `make prepare-france`; see "Deployment" above). The per-tile JSON cache below is the
+> legacy / dev path used when no pack is set (and by tests/overpass). The pack stores
+> the SAME tiles but pre-classified in a flat binary (`TOsmParser::SerializeState`),
+> read via `pread` — no JSON parse or tag re-classification at search time (was ~67% of
+> request→response on dense cities). `TTilePack` (`graph/tile_pack.*`): one `.dat` +
+> one `.sqlite` index `(x,y,ver)→(off,len)`, ~2 inodes for all of France.
 
 - One **regional .osm.pbf** (Geofabrik) downloaded once into
   `maps_cache/extracts/<region>.osm.pbf` (Île-de-France ≈ 319 MB), then libosmium
